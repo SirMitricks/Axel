@@ -21,7 +21,7 @@ from core.config import load_config, resolve_path
 from core.listener import Listener, list_input_devices
 from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
 from core.speaker import Speaker, default_engine
-from core.wakeword import MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
+from core.wakeword import check_vocabulary, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
 
 STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
@@ -87,6 +87,26 @@ def is_stop(text: str, alt: dict) -> bool:
     return len(en) <= 2 and bool(EN_STOP_WORDS & set(en))
 
 
+def english_names(en_model) -> list[str]:
+    """Английские названия программ и сайтов, которые есть в словаре англ. модели.
+    Из них строится грамматика: распознаватель выбирает только из этого списка,
+    поэтому «запусти Steam» находит steam даже внутри русской фразы."""
+    from commands import apps, web
+
+    raw = [n for a in apps.load_apps().values() for n in a.get("names", [])]
+    raw += [n for site in web.SITES.values() for n in site.get("names", [])]
+    names = sorted({n.lower() for n in raw if n.isascii() and n.strip()})
+    missing = set(check_vocabulary(en_model, names))
+    return [n for n in names if n not in missing]
+
+
+def grammar_recognizer(model, sample_rate: int, phrases: list[str]):
+    import json
+    from vosk import KaldiRecognizer
+
+    return KaldiRecognizer(model, sample_rate, json.dumps(phrases + ["[unk]"]))
+
+
 def run_assistant(cfg: dict) -> int:
     """Основной режим: ждём «Аксель» (или «Axel»), затем выполняем команду.
     Если есть английская модель, каждую команду слушают обе модели сразу."""
@@ -121,7 +141,13 @@ def run_assistant(cfg: dict) -> int:
         if d.missing:
             print("Нет в словаре модели (не сработают): " + ", ".join(d.missing))
     detector = detectors[0] if len(detectors) == 1 else MultiDetector(detectors)
-    extra = {"en": Recognizer(en_model, sr)} if en_model is not None else {}
+    extra = {}
+    if en_model is not None:
+        extra["en"] = Recognizer(en_model, sr)
+        names = english_names(en_model)
+        if names:
+            extra["names"] = Recognizer(
+                en_model, sr, recognizer_factory=lambda m, rate: grammar_recognizer(m, rate, names))
 
     def speak(text: str, lang: str = "ru") -> None:
         speaker.say(text, lang=lang)
@@ -134,8 +160,9 @@ def run_assistant(cfg: dict) -> int:
             return
         reply = dispatcher.respond(text, alt)
         print(f"Axel: {reply.text}")
-        if reply.text:
-            speak(reply.text, reply.lang)
+        speech = getattr(reply, "speech", None) or reply.text
+        if speech:
+            speak(speech, reply.lang)
 
     def on_state(state: State) -> None:
         print(f"[{state.value}]")

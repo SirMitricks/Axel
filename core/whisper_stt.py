@@ -14,6 +14,7 @@ main.py работают с ним без изменений.
 * GroqTranscriber — в облаке Groq (whisper-large-v3-turbo), ~1 с, нужен ключ
   в переменной окружения GROQ_API_KEY. В интернет уходит только фраза после
   слова активации. Если сети нет или Groq не ответил, берётся текст Vosk.
+* GoogleFreeTranscriber — бесплатный Google через SpeechRecognition, без ключа.
 * YandexTranscriber — Yandex SpeechKit (ключ в YANDEX_SPEECHKIT_API_KEY).
 * WhisperTranscriber — локально через faster-whisper
   (pip install -r requirements-whisper.txt), на слабом процессоре медленно.
@@ -240,6 +241,31 @@ class YandexTranscriber:
         return str(resp.json().get("result", "")).strip()
 
 
+class GoogleFreeTranscriber:
+    """Бесплатное распознавание Google через библиотеку SpeechRecognition
+    (recognize_google). Ключ не нужен, но это неофициальный сервис:
+    гарантий и постоянных лимитов нет, и он может перестать работать."""
+
+    def __init__(self, language: str = "ru-RU", recognizer=None):
+        import speech_recognition as sr
+
+        self._sr = sr
+        self.language = language
+        self._rec = recognizer or sr.Recognizer()
+        self.last_language: Optional[str] = language.split("-")[0]
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:
+        audio = self._sr.AudioData(pcm, sample_rate, 2)
+        t = time.perf_counter()
+        try:
+            text = self._rec.recognize_google(audio, language=self.language)
+        except self._sr.UnknownValueError:  # речь не разобрана
+            return ""
+        finally:
+            log.debug("Google: %.2f с", time.perf_counter() - t)
+        return str(text).strip()  # RequestError уходит наверх → берётся текст Vosk
+
+
 class WhisperRecognizer(Recognizer):
     """Vosk находит границы фразы, Whisper распознаёт её текст."""
 
@@ -296,7 +322,8 @@ class WhisperRecognizer(Recognizer):
 def make_recognizer(cfg: dict, vosk_model, root: Optional[Path] = None) -> Recognizer:
     """Распознаватель команд по config.json.
 
-    stt.engine: "vosk" — только Vosk; "yandex" — текст фразы через SpeechKit;
+    stt.engine: "vosk" — только Vosk; "google" — бесплатный Google (без ключа);
+    "yandex" — текст фразы через SpeechKit;
     "groq" — через Groq;
     "whisper" — локальный faster-whisper. Если выбранный вариант недоступен
     (нет ключа, пакета, модели), используется Vosk.
@@ -304,6 +331,15 @@ def make_recognizer(cfg: dict, vosk_model, root: Optional[Path] = None) -> Recog
     sample_rate = cfg["audio"]["sample_rate"]
     stt = cfg.get("stt") or {}
     engine = str(stt.get("engine", "vosk")).lower()
+    if engine == "google":
+        g = stt.get("google") or {}
+        try:
+            transcriber = GoogleFreeTranscriber(language=g.get("language", "ru-RU"))
+        except Exception as e:
+            log.warning("Google недоступен (%s: %s), распознаю через Vosk. "
+                        "Установка: pip install SpeechRecognition", type(e).__name__, e)
+            return Recognizer(vosk_model, sample_rate)
+        return WhisperRecognizer(vosk_model, transcriber, sample_rate, min_peak=g.get("min_peak", 500))
     if engine == "yandex":
         y = {**YANDEX_DEFAULTS, **(stt.get("yandex") or {})}
         key = os.environ.get(y["api_key_env"], "").strip()

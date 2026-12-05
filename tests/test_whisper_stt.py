@@ -318,3 +318,33 @@ def test_make_recognizer_yandex(monkeypatch):
     monkeypatch.setenv("YANDEX_SPEECHKIT_API_KEY", "KEY")
     r = make_recognizer(cfg, object())
     assert isinstance(r, WhisperRecognizer) and isinstance(r.transcriber, w.YandexTranscriber)
+
+
+# --- Google (бесплатный) ------------------------------------------------------
+
+def test_google_free(monkeypatch):
+    sr = pytest.importorskip("speech_recognition")
+    from core.whisper_stt import GoogleFreeTranscriber
+
+    calls = []
+
+    class FakeSR:
+        def __init__(self, result):
+            self.result = result
+
+        def recognize_google(self, audio, language):
+            calls.append((audio.sample_rate, audio.sample_width, language, len(audio.frame_data)))
+            if isinstance(self.result, Exception):
+                raise self.result
+            return self.result
+
+    t = GoogleFreeTranscriber(recognizer=FakeSR("открой Steam"))
+    assert t.transcribe(loud()) == "открой Steam"
+    assert calls[0] == (16000, 2, "ru-RU", 8000)
+
+    assert GoogleFreeTranscriber(recognizer=FakeSR(sr.UnknownValueError())).transcribe(loud()) == ""
+
+    t = GoogleFreeTranscriber(recognizer=FakeSR(sr.RequestError("нет сети")))
+    r = WhisperRecognizer(object(), t, recognizer_factory=FakeVosk)
+    r.accept(loud())
+    assert r.accept(quiet()) == "стим"  # ошибка сервиса → текст Vosk

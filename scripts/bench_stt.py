@@ -106,6 +106,7 @@ def main() -> None:
     parser.add_argument("--record", type=float, default=0,
                         help="прочитать каждую фразу в микрофон, N секунд на фразу")
     parser.add_argument("--modes", nargs="*", default=["ru", "ru+подсказка", "авто+подсказка"])
+    parser.add_argument("--google", action="store_true", help="замерить бесплатный Google")
     parser.add_argument("--yandex", action="store_true",
                         help="замерить Yandex SpeechKit (нужен YANDEX_SPEECHKIT_API_KEY)")
     parser.add_argument("--groq", action="store_true", help="замерить Groq (нужен GROQ_API_KEY)")
@@ -142,6 +143,10 @@ def main() -> None:
         print(f"{time.perf_counter() - t:5.2f} с / {wav_seconds(path):.1f} с аудио | {text!r} → {out!r}")
 
     cloud = []
+    if args.google:
+        from core.whisper_stt import GoogleFreeTranscriber
+
+        cloud.append(("Google (SpeechRecognition, ru-RU)", GoogleFreeTranscriber()))
     if args.yandex:
         from core.whisper_stt import YandexTranscriber
 
@@ -159,7 +164,10 @@ def main() -> None:
             with wave.open(str(path), "rb") as wf:
                 pcm = wf.readframes(wf.getnframes())
             t = time.perf_counter()
-            out = gt.transcribe(pcm, 16000)
+            try:
+                out = gt.transcribe(pcm, 16000)
+            except Exception as e:
+                out = f"ОШИБКА {type(e).__name__}: {e}"
             dt = time.perf_counter() - t
             total += dt
             print(f"{dt:5.2f} с | {text!r} → {out!r} [{gt.last_language}]")

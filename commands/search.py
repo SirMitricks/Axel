@@ -12,7 +12,7 @@ ENGINES = {
     "yandex": ("Яндекс", "https://ya.ru/search/?text="),
 }
 # Слова-команды и названия сервисов, которые не входят в сам запрос.
-_TRIGGERS = ("загугли", "погугли", "гугли", "найди", "поищи", "ищи", "найти", "поиск", "search", "google",
+_TRIGGERS = ("узнай", "узнать", "загугли", "погугли", "гугли", "найди", "поищи", "ищи", "найти", "поиск", "search", "google",
              "look", "find")
 _PLATFORM = {
     "youtube": ("на ютубе", "в ютубе", "на youtube", "в youtube", "ютуб", "on youtube", "youtube"),
@@ -51,3 +51,25 @@ def web_search(text: str, lang: str = "ru", alt_texts: list[str] | None = None) 
     if lang == "en" and engine == "yandex":
         title = "Yandex"
     return say("search_done", lang, query=query, engine=title)
+
+
+def ask_web(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
+    """Голый вопрос: «почему небо голубое» → поиск в Google всей фразой."""
+    query = text.strip(" ?")
+    title, url = ENGINES["google"]
+    webbrowser.open(url + quote_plus(query), new=2)
+    return say("search_done", lang, query=query, engine=title)
+
+
+# Вопросительные слова для «последнего шанса»: фраза не подошла ни к одной команде.
+QUESTION_WORDS = ("почему", "зачем", "как", "где", "когда", "сколько", "кто", "что", "какой", "какая",
+                  "какое", "какие", "каков", "откуда", "куда", "чем", "чего", "кого", "чей", "чья")
+_ABOUT_ME = ("ты", "тебя", "тебе", "тобой", "твой", "твоя", "твое", "твои", "аксель")
+
+
+def is_question(text: str) -> bool:
+    """Вопрос «к интернету»: начинается с вопросительного слова и в нём ≥2 слов после него.
+    «как дела» и вопросы про самого Акселя («как тебя зовут») — не в поиск."""
+    words = text.strip(" ?").split()
+    return (len(words) >= 3 and words[0] in QUESTION_WORDS
+            and not any(w in _ABOUT_ME for w in words))

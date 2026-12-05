@@ -70,6 +70,11 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "media_prev": ["Предыдущий трек", "Возвращаю назад", "Назад", "Включаю предыдущий"],
         "search_done": ["Ищу «{query}» в {engine}", "Открываю поиск: {query}", "Сейчас найдём «{query}»",
                         "Вот что {engine} знает про «{query}»"],
+        "volume_up": ["Сделал громче", "Погромче", "Прибавил звук", "Так лучше слышно?"],
+        "volume_down": ["Сделал тише", "Потише", "Убавил звук", "Так комфортнее?"],
+        "volume_max": ["Громкость на максимум", "Выкрутил на полную", "Максимальная громкость", "Громче некуда"],
+        "volume_mute": ["Звук выключен", "Тишина", "Выключил звук", "Без звука"],
+        "volume_unmute": ["Звук включён", "Вернул звук", "Звук снова есть", "Включил звук"],
         "search_what": ["Что поискать?", "Скажи, что найти", "А что искать?", "Какой запрос?"],
         "error_short": ["Не получилось, что-то пошло не так", "Упс, не вышло. Подробности в окне",
                         "Команда не выполнилась, ошибку записал в лог", "Не смог это сделать, извини"],
@@ -172,7 +177,7 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "random_number": ["Случайное число: {n}", "Пусть будет {n}", "Выпало {n}", "Держи: {n}"],
         "abilities": ["Я умею: говорить время и дату, открывать и закрывать программы, браузер и сайты, "
                       "создавать файлы, открывать папки, переносить, копировать, переименовывать и удалять файлы, "
-                      "ставить таймер, управлять музыкой, искать в Гугле и на Ютубе, подбрасывать монетку и называть "
+                      "ставить таймер, управлять музыкой и громкостью, искать в Гугле и на Ютубе, подбрасывать монетку и называть "
                       "случайное число",
                       "Могу открыть программу или сайт, создать документ, перенести файл на флешку, "
                       "поставить таймер, сказать время. Просто попроси",
@@ -233,6 +238,11 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "media_prev": ["Previous track", "Going back", "Back one", "Playing the previous one"],
         "search_done": ["Searching {engine} for {query}", "Opening search: {query}", "Let's find {query}",
                         "Here's what {engine} has on {query}"],
+        "volume_up": ["Louder", "Turned it up", "Volume up", "Better now?"],
+        "volume_down": ["Quieter", "Turned it down", "Volume down", "Is that better?"],
+        "volume_max": ["Volume at maximum", "Full volume", "Maxed out", "As loud as it gets"],
+        "volume_mute": ["Muted", "Sound off", "Silence", "Muted the sound"],
+        "volume_unmute": ["Unmuted", "Sound on", "Sound is back", "Turned the sound on"],
         "search_what": ["What should I search for?", "Tell me what to find", "Search for what?",
                         "What's the query?"],
         "error_short": ["That didn't work, something went wrong", "Oops, that failed. Details are on screen",

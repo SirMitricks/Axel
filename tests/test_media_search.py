@@ -39,6 +39,7 @@ def test_media_en(keys):
     ("загугли рецепт пиццы", "google", "рецепт пиццы"),
     ("аксель погугли погоду в калининграде", "google", "погоду в калининграде"),
     ("найди в интернете как сварить борщ", "google", "как сварить борщ"),
+    ("аксель узнай почему небо голубое", "google", "почему небо голубое"),
     ("найди на ютубе лофи хип хоп", "youtube", "лофи хип хоп"),
     ("найди лофи на ютубе", "youtube", "лофи"),
     ("поищи в яндексе курс доллара", "yandex", "курс доллара"),
@@ -57,7 +58,11 @@ def test_search_opens_browser(monkeypatch):
 
 
 @pytest.mark.parametrize("phrase,intent", [
-    ("найди файл отчет", "find_file"), ("загугли как поставить на паузу", "search"),
+    ("найди файл отчет", "find_file"), ("найди отчет", "open_file"), ("найди почему небо голубое", "search"),
+    ("узнай курс доллара", "search"), ("почему небо голубое", "question"),
+    ("что такое квазар", "question"), ("громче", "volume"), ("сделай потише", "volume"),
+    ("выключи звук", "mute"), ("включи звук", "mute"), ("выключи музыку", "media_pause"),
+    ("какое сегодня число", "date"), ("сколько времени", "time"), ("загугли как поставить на паузу", "search"),
     ("найди на ютубе музыку", "search"), ("открой сайт ютуб", "open_site"),
 ])
 def test_intent_priority(phrase, intent):
@@ -71,3 +76,41 @@ def test_open_site_google_en_is_site():
 def test_empty_query_asks():
     reply = respond("загугли")
     assert "?" in reply.text or "найти" in reply.text
+
+
+@pytest.mark.parametrize("phrase,key,count", [
+    ("громче", media.VK_VOLUME_UP, 5), ("сделай потише", media.VK_VOLUME_DOWN, 5),
+    ("намного громче", media.VK_VOLUME_UP, 10), ("громче на двадцать", media.VK_VOLUME_UP, 10),
+    ("тише на 30", media.VK_VOLUME_DOWN, 15), ("громкость на максимум", media.VK_VOLUME_UP, 50),
+    ("выключи звук", media.VK_VOLUME_MUTE, 1), ("включи звук", media.VK_VOLUME_MUTE, 1),
+])
+def test_volume(keys, phrase, key, count):
+    respond(phrase)
+    assert keys == [key] * count
+
+
+def test_mute_wording(keys):
+    assert respond("включи звук").text in media.say.__globals__["PHRASES"]["ru"]["volume_unmute"]
+    assert respond("выключи звук").text in media.say.__globals__["PHRASES"]["ru"]["volume_mute"]
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    urls = []
+    monkeypatch.setattr(search.webbrowser, "open", lambda url, **kw: urls.append(url))
+    return urls
+
+
+@pytest.mark.parametrize("phrase", [
+    "почему небо голубое", "аксель почему небо голубое", "как сварить борщ",
+    "сколько лет пушкину", "где находится эверест", "что такое квазар",
+])
+def test_bare_question_searches(opened, phrase):
+    respond(phrase)
+    assert len(opened) == 1 and opened[0].startswith("https://www.google.com/search?q=")
+
+
+@pytest.mark.parametrize("phrase", ["как дела", "как тебя зовут", "кто ты", "абракадабра"])
+def test_not_a_web_question(opened, phrase):
+    respond(phrase)
+    assert opened == []

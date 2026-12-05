@@ -148,6 +148,27 @@ class WakeWordDetector:
         self._rec.Reset()
 
 
+class MultiDetector:
+    """Несколько детекторов (например, русский «аксель» и английский «axel»)
+    за тем же интерфейсом, что и WakeWordDetector."""
+
+    def __init__(self, detectors: list):
+        self.detectors = list(detectors)
+        self.words = [w for d in self.detectors for w in d.words]
+
+    def feed(self, chunk: bytes) -> bool:
+        hit = False
+        for d in self.detectors:
+            hit = d.feed(chunk) or hit
+        if hit:
+            self.reset()
+        return hit
+
+    def reset(self) -> None:
+        for d in self.detectors:
+            d.reset()
+
+
 # --------------------------------------------------------------------------
 # Цикл «ожидание → слушаю → выполняю»
 # --------------------------------------------------------------------------
@@ -168,8 +189,10 @@ def default_beep(freq: int, ms: int) -> None:
 class WakeLoop:
     """Связывает Listener, WakeWordDetector, Recognizer и Speaker из этапа 1.
 
-    ``on_command(text)`` — что делать с распознанной командой (этап 3,
-    dispatcher). ``on_state(state)`` — для GUI (этап 6), необязателен.
+    ``on_command(text, alt)`` — что делать с распознанной командой (этап 3,
+    dispatcher). ``text`` — основной (русский) распознаватель, ``alt`` —
+    тексты дополнительных распознавателей того же звука, например
+    ``{"en": "open steam"}``. ``on_state(state)`` — для GUI (этап 6).
     """
 
     def __init__(
@@ -178,8 +201,9 @@ class WakeLoop:
         detector: WakeWordDetector,
         recognizer,
         speaker,
-        on_command: Callable[[str], None],
+        on_command: Callable[[str, dict], None],
         config: Optional[WakeConfig] = None,
+        extra_recognizers: Optional[dict] = None,
         on_state: Optional[Callable[[State], None]] = None,
         beep: Callable[[int, int], None] = default_beep,
         clock: Callable[[], float] = time.monotonic,
@@ -190,6 +214,8 @@ class WakeLoop:
         self.recognizer = recognizer
         self.speaker = speaker
         self.on_command = on_command
+        self.extra = dict(extra_recognizers or {})
+        self._alt_parts: dict[str, list[str]] = {}
         self.cfg = config or WakeConfig()
         self.on_state = on_state
         self._beep = beep
@@ -226,7 +252,7 @@ class WakeLoop:
         if chunks is None:
             chunks = self.listener.chunks()
         self._set_state(State.LISTENING)
-        self.recognizer.reset()
+        self._reset_recognizers()
         if self.cfg.beep:
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
 
@@ -234,16 +260,19 @@ class WakeLoop:
         if not text and self.cfg.ask_replies:
             # Speaker сам ставит listener на паузу и чистит очередь после речи
             self.speaker.say(self._rng.choice(self.cfg.ask_replies))
-            self.recognizer.reset()
+            self._reset_recognizers()
             text = self._listen_command(chunks)
 
         self.detector.reset()
         if not text:
             log.info("команда не услышана")
             return None
+        alt = self._collect_alt()
+        if alt:
+            log.info("альтернативы: %s", alt)
         self._set_state(State.EXECUTING)
         try:
-            self.on_command(text)
+            self.on_command(text, alt)
         except Exception:  # одна сломанная команда не должна ронять цикл
             log.exception("ошибка при выполнении команды %r", text)
         return text
@@ -255,10 +284,33 @@ class WakeLoop:
         if self.on_state:
             self.on_state(state)
 
+    def _reset_recognizers(self) -> None:
+        self.recognizer.reset()
+        for rec in self.extra.values():
+            rec.reset()
+        self._alt_parts = {lang: [] for lang in self.extra}
+
+    def _feed(self, chunk: bytes) -> Optional[str]:
+        """Отдать чанк всем распознавателям, вернуть результат основного."""
+        for lang, rec in self.extra.items():
+            part = rec.accept(chunk)
+            if part:
+                self._alt_parts[lang].append(part)
+        return self.recognizer.accept(chunk)
+
+    def _collect_alt(self) -> dict:
+        alt = {}
+        for lang, rec in self.extra.items():
+            parts = self._alt_parts.get(lang, []) + [rec.final()]
+            text = strip_wake_word(" ".join(p for p in parts if p), self.detector.words)
+            if text:
+                alt[lang] = text
+        return alt
+
     def _listen_command(self, chunks: Iterator[bytes]) -> str:
         start_deadline = self._clock() + self.cfg.command_timeout
         for chunk in chunks:
-            final = self.recognizer.accept(chunk)
+            final = self._feed(chunk)
             if final and strip_wake_word(final, self.detector.words):
                 return strip_wake_word(final, self.detector.words)
             if strip_wake_word(self.recognizer.partial(), self.detector.words):
@@ -270,7 +322,7 @@ class WakeLoop:
     def _finish_phrase(self, chunks: Iterator[bytes]) -> str:
         deadline = self._clock() + self.cfg.max_command_seconds
         for chunk in chunks:
-            final = self.recognizer.accept(chunk)
+            final = self._feed(chunk)
             if final is not None:
                 return strip_wake_word(final, self.detector.words)
             if self._clock() >= deadline:

@@ -11,5 +11,26 @@
     "voice": null,
     "rate": 180,
     "volume": 1.0
+  },
+  "wakeword": {
+    "words": [
+      "аксель",
+      "акселя",
+      "аксел",
+      "оксель",
+      "аксаль"
+    ],
+    "replies": [
+      "Слушаю",
+      "Да?",
+      "Я здесь",
+      "Говори",
+      "Слушаю тебя",
+      "Да, слушаю"
+    ],
+    "beep": true,
+    "command_timeout": 5,
+    "max_command_seconds": 10,
+    "followup_window": 0.8
   }
 }

@@ -1,10 +1,10 @@
 """Axel — точка входа.
 
-Этап 1: проверка связки «микрофон → распознавание → голосовой ответ».
-Скажите фразу, Axel покажет текст и повторит его вслух.
-Скажите «стоп» или нажмите Ctrl+C, чтобы выйти.
+Axel ждёт слово «Аксель», затем выполняет команду голосом.
+«Аксель, стоп» или Ctrl+C — выход.
 
-    python main.py               # демо-режим
+    python main.py               # основной режим
+    python main.py --echo        # этап 1: повторяет услышанное
     python main.py --devices     # список микрофонов
     python main.py --voices      # список голосов
     python main.py --say "Привет"
@@ -20,6 +20,8 @@ from core.config import load_config, resolve_path
 from core.listener import Listener, list_input_devices
 from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
 from core.speaker import Pyttsx3Engine, Speaker
+from core.wakeword import State, WakeConfig, WakeLoop, WakeWordDetector
+from core import dispatcher
 
 STOP_WORDS = {"стоп", "выход", "хватит"}
 
@@ -33,7 +35,8 @@ def _setup_console() -> None:
             pass
 
 
-def run_demo(cfg: dict) -> int:
+def run_echo(cfg: dict) -> int:
+    """Режим этапа 1: повторяет услышанное, без слова активации."""
     audio, tts = cfg["audio"], cfg["tts"]
     try:
         model = load_model(resolve_path(cfg["vosk"]["model_path"]))
@@ -63,6 +66,50 @@ def run_demo(cfg: dict) -> int:
             speaker.say(f"Вы сказали: {text}")
 
 
+def run_assistant(cfg: dict) -> int:
+    """Основной режим: ждём «Аксель», затем выполняем команду."""
+    audio, tts = cfg["audio"], cfg["tts"]
+    try:
+        model = load_model(resolve_path(cfg["vosk"]["model_path"]))
+    except ModelNotFoundError as e:
+        print(e, file=sys.stderr)
+        return 1
+
+    wcfg = WakeConfig.from_dict(cfg.get("wakeword"))
+    sr = audio["sample_rate"]
+    listener = Listener(sample_rate=sr, device=audio["device"], blocksize=audio["blocksize"])
+    speaker = Speaker(tts["voice"], tts["rate"], tts["volume"], listener=listener)
+    try:
+        detector = WakeWordDetector(model, sr, wcfg.words)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if detector.missing:
+        print("Нет в словаре модели (не сработают): " + ", ".join(detector.missing))
+
+    def on_command(text: str) -> None:
+        print(f"Вы: {text}")
+        if STOP_WORDS & set(text.split()):
+            speaker.say("До свидания")
+            loop.stop()
+            return
+        answer = dispatcher.handle(text)
+        print(f"Axel: {answer}")
+        if answer:
+            speaker.say(answer)
+
+    def on_state(state: State) -> None:
+        print(f"[{state.value}]")
+
+    loop = WakeLoop(listener, detector, Recognizer(model, sr), speaker,
+                    on_command, config=wcfg, on_state=on_state)
+    with listener:
+        speaker.say("Аксель на связи.")
+        print("Скажите «Аксель» и команду. «Аксель, стоп» или Ctrl+C — выход.")
+        loop.run()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _setup_console()
     parser = argparse.ArgumentParser(description="Axel — голосовой помощник")
@@ -71,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--voices", action="store_true", help="показать голоса")
     parser.add_argument("--say", metavar="ТЕКСТ", help="произнести текст и выйти")
     parser.add_argument("--wav", metavar="ФАЙЛ", help="распознать WAV-файл и выйти")
+    parser.add_argument("--echo", action="store_true",
+                        help="режим этапа 1: повторять услышанное без «Аксель»")
     parser.add_argument("-v", "--verbose", action="store_true", help="подробный лог")
     args = parser.parse_args(argv)
 
@@ -102,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        return run_demo(cfg)
+        return run_echo(cfg) if args.echo else run_assistant(cfg)
     except KeyboardInterrupt:
         print("\nВыход.")
         return 0

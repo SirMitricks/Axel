@@ -57,6 +57,10 @@ class FakeRecognizer:
     def partial(self):
         return " ".join(self.buf)
 
+    def final(self):
+        text, self.buf = " ".join(self.buf), []
+        return text
+
     def reset(self):
         self.buf = []
 
@@ -102,14 +106,29 @@ def words(*ws):
     return [SILENCE if w is None else w.encode() for w in ws]
 
 
-def make_loop(stream, **cfg):
+class EnglishFake(FakeRecognizer):
+    """«Слышит» то же, но переводит слова по словарю — имитация англ. модели."""
+
+    MAP = {"с": "steam", "тем": "", "запусти": "start", "аксель": "axel"}
+
+    def accept(self, chunk):
+        if chunk != SILENCE:
+            w = self.MAP.get(chunk.decode(), chunk.decode())
+            if w:
+                self.buf.append(w)
+            return None
+        return None  # фразу закрывает только final()
+
+
+def make_loop(stream, extra=None, **cfg):
     listener = FakeListener(stream)
     detector = WakeWordDetector(None, words=None, recognizer_factory=FakeGrammarRec)
     speaker = FakeSpeaker()
     commands, states, beeps = [], [], []
     loop = WakeLoop(
-        listener, detector, FakeRecognizer(), speaker, commands.append,
-        config=WakeConfig(**cfg), on_state=states.append,
+        listener, detector, FakeRecognizer(), speaker,
+        lambda text, alt: commands.append((text, alt) if extra else text),
+        config=WakeConfig(**cfg), on_state=states.append, extra_recognizers=extra,
         beep=lambda f, ms: beeps.append((f, ms)), clock=TickClock(),
     )
     return loop, commands, speaker, beeps, states, listener
@@ -207,7 +226,7 @@ def test_broken_command_does_not_kill_loop():
     loop, *_ = make_loop(words("аксель", "раз", None, "аксель", "два", None))
     seen = []
 
-    def boom(t):
+    def boom(t, alt):
         seen.append(t)
         raise RuntimeError("x")
 
@@ -243,3 +262,21 @@ def test_vocabulary_check_supports_vosk_0_3_45_method_name():
 
     d = WakeWordDetector(OldModel(), words=["аксель", "аксел"], recognizer_factory=FakeGrammarRec)
     assert d.missing == ["аксел"]
+
+
+def test_extra_recognizer_gives_alternative_text():
+    loop, commands, *_ = make_loop(
+        words("аксель", "запусти", "с", "тем", None), extra={"en": EnglishFake()})
+    loop.run()
+    assert commands == [("запусти с тем", {"en": "start steam"})]
+
+
+def test_multi_detector_wakes_on_any_language():
+    from core.wakeword import MultiDetector
+    ru = WakeWordDetector(None, words=["аксель"], recognizer_factory=FakeGrammarRec)
+    en = WakeWordDetector(None, words=["axel"], recognizer_factory=FakeGrammarRec)
+    d = MultiDetector([ru, en])
+    assert d.feed(b"axel")
+    assert d.feed("аксель".encode())
+    assert not d.feed(b"hello")
+    assert set(d.words) == {"аксель", "axel"}

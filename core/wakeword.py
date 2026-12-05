@@ -9,8 +9,9 @@
 * ``WakeLoop`` — цикл состояний «ожидание → слушаю → выполняю».
   Поддерживает обе манеры речи:
     - «Аксель, открой браузер» одной фразой — команда берётся сразу;
-    - «Аксель» … пауза — звуковой сигнал + случайная фраза («Слушаю», «Да?»…),
-      затем ждём команду до ``command_timeout`` секунд (по умолчанию 5).
+    - сразу после «Аксель» — короткий сигнал, и мы уже слушаем;
+    - если 5 секунд тишина — переспрашиваем («Что-нибудь нужно?», «Чем могу
+      помочь?»…) и ждём ещё 5 секунд, потом возвращаемся в ожидание.
 
 Микрофон, распознавание команды и голос берутся из этапа 1
 (core/listener.py, core/recognizer.py, core/speaker.py) — этот модуль
@@ -34,23 +35,27 @@ log = logging.getLogger(__name__)
 # «аксель», «акселя», «эксель»; «аксел», «оксель», «аксаль» отсутствуют.
 DEFAULT_WAKE_WORDS = ["аксель", "акселя", "эксель"]
 
-DEFAULT_REPLIES = ["Слушаю", "Да?", "Я здесь", "Говори", "Слушаю тебя", "Да, слушаю"]
+# Если после «Аксель» тишина command_timeout секунд — переспрашиваем.
+DEFAULT_ASK_REPLIES = [
+    "Что-нибудь нужно?",
+    "Чем могу помочь?",
+    "Я слушаю. Что сделать?",
+    "Нужна помощь?",
+    "Да? Что сделать?",
+]
 
 
 @dataclass
 class WakeConfig:
     words: list[str] = field(default_factory=lambda: list(DEFAULT_WAKE_WORDS))
-    replies: list[str] = field(default_factory=lambda: list(DEFAULT_REPLIES))
+    ask_replies: list[str] = field(default_factory=lambda: list(DEFAULT_ASK_REPLIES))
     beep: bool = True
     beep_freq: int = 880
-    beep_ms: int = 150
-    # сколько ждать начала команды после «Аксель» (сек)
+    beep_ms: int = 100
+    # сколько ждать начала команды после «Аксель», и ещё столько же после переспроса (сек)
     command_timeout: float = 5.0
     # предел длины самой команды после того, как человек начал говорить (сек)
     max_command_seconds: float = 10.0
-    # окно сразу после «Аксель»: если человек продолжает говорить,
-    # это команда в той же фразе, и «Слушаю» не произносим (сек)
-    followup_window: float = 0.8
 
     @classmethod
     def from_dict(cls, data: Optional[dict]) -> "WakeConfig":
@@ -211,22 +216,30 @@ class WakeLoop:
         self._running = False
 
     def activate(self, chunks: Optional[Iterator[bytes]] = None, by_voice: bool = False) -> Optional[str]:
-        """Обработать одну активацию. Вызывается по слову или кнопкой в GUI."""
+        """Обработать одну активацию. Вызывается по слову или кнопкой в GUI.
+
+        Сразу короткий сигнал и сразу слушаем (микрофон не выключается, звук
+        копится в очереди, поэтому начало фразы не теряется). Если за
+        command_timeout ничего не сказали — переспрашиваем голосом и ждём ещё
+        столько же. ``by_voice`` оставлен для совместимости, поведение одно.
+        """
         if chunks is None:
             chunks = self.listener.chunks()
         self._set_state(State.LISTENING)
         self.recognizer.reset()
+        if self.cfg.beep:
+            self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
 
-        text = ""
-        if by_voice:
-            text = self._followup(chunks)
-        if not text:
-            self._acknowledge()
+        text = self._listen_command(chunks)
+        if not text and self.cfg.ask_replies:
+            # Speaker сам ставит listener на паузу и чистит очередь после речи
+            self.speaker.say(self._rng.choice(self.cfg.ask_replies))
+            self.recognizer.reset()
             text = self._listen_command(chunks)
 
         self.detector.reset()
         if not text:
-            log.info("команда не услышана за %.1f с", self.cfg.command_timeout)
+            log.info("команда не услышана")
             return None
         self._set_state(State.EXECUTING)
         try:
@@ -242,40 +255,13 @@ class WakeLoop:
         if self.on_state:
             self.on_state(state)
 
-    def _acknowledge(self) -> None:
-        if self.cfg.beep:
-            self.listener.pause()
-            try:
-                self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
-            finally:
-                self.listener.resume()
-        if self.cfg.replies:
-            # Speaker сам ставит listener на паузу, пока говорит
-            self.speaker.say(self._rng.choice(self.cfg.replies))
-        self.listener.clear()
-        self.recognizer.reset()
-
-    def _followup(self, chunks: Iterator[bytes]) -> str:
-        """Сразу после «Аксель»: продолжает ли человек говорить команду?"""
-        deadline = self._clock() + self.cfg.followup_window
-        for chunk in chunks:
-            final = self.recognizer.accept(chunk)
-            if final is not None:
-                return strip_wake_word(final, self.detector.words)
-            if strip_wake_word(self.recognizer.partial(), self.detector.words):
-                # говорит дальше — дослушиваем фразу целиком
-                return self._finish_phrase(chunks)
-            if self._clock() >= deadline:
-                return ""
-        return ""
-
     def _listen_command(self, chunks: Iterator[bytes]) -> str:
         start_deadline = self._clock() + self.cfg.command_timeout
         for chunk in chunks:
             final = self.recognizer.accept(chunk)
-            if final:
+            if final and strip_wake_word(final, self.detector.words):
                 return strip_wake_word(final, self.detector.words)
-            if self.recognizer.partial():
+            if strip_wake_word(self.recognizer.partial(), self.detector.words):
                 return self._finish_phrase(chunks)
             if self._clock() >= start_deadline:
                 return ""

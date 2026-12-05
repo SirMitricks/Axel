@@ -25,7 +25,7 @@ from core.context import CONTEXT, NO_WORDS, Choice
 VERBS = {
     "move": ("перенес", "перемест", "перетащ", "move"),
     "copy": ("скопир", "копир", "copy"),
-    "rename": ("переимен", "rename"),
+    "rename": ("переимен", "перемен", "rename"),
     "delete": ("удал", "delete", "remove", "trash"),
 }
 KIND_WORDS = {
@@ -36,7 +36,7 @@ KIND_WORDS = {
 }
 PREPS_FROM = {"с", "со", "из", "from", "отсюда"}
 PREPS_TO = {"на", "в", "во", "to", "into", "onto", "сюда", "туда", "as"}
-FILLERS = {"мне", "пожалуйста", "the", "my", "a", "please", "это", "этот", "эту"}
+FILLERS = {"мне", "пожалуйста", "the", "my", "a", "please", "это", "этот", "эту", "и"}
 ORDINALS = [
     ("первый", "первую", "первая", "первое", "первой", "один", "одну", "first", "one", "1"),
     ("второй", "вторую", "вторая", "второе", "два", "две", "second", "two", "2"),
@@ -50,6 +50,8 @@ BOTH_WORDS = ("оба", "обе", "оставь оба", "оставь обе", 
               "сохранить оба", "оба оставь", "both", "keep both")
 CANCEL_WORDS = NO_WORDS + ("отмена", "отменить", "ничего", "оставь как есть", "не заменяй", "skip")
 FLASH = "flash"
+# Как Vosk пишет «флешку»: флешку, флэшку, флажка…
+FLASH_STEMS = ("флешк", "флэшк", "флажк", "флешек", "флэшек", "флеш", "флэш", "flash", "usb")
 
 
 def _norm(s: str) -> str:
@@ -120,7 +122,7 @@ def resolve_place(segment: list[str] | None):
         return None
     text = " ".join(segment)
     words = segment
-    if any(w.startswith(("флешк", "flash", "usb")) for w in words):
+    if any(w.startswith(FLASH_STEMS) for w in words):
         return FLASH
     for i, w in enumerate(words):
         if w.startswith(("диск", "drive", "disk")) and i + 1 < len(words):
@@ -326,6 +328,13 @@ def _with_dest(op: str, item: Path, dst, new_name: str | None, lang: str) -> str
         names = ", ".join(f"{d.letter}" + (f" ({d.label})" if d.label else "") for d in flashes)
         return say("which_flash", lang, options=names)
     if dst is None:
+        # Спрашиваем «куда?» и принимаем ответ вроде «на флэшку» / «в загрузки».
+        def answer(reply_text: str) -> str | None:
+            place = resolve_place(reply_text.split())
+            if place is None:
+                return None
+            return _with_dest(op, item, place, new_name, lang)
+        CONTEXT.ask_free(answer, lang)
         return say("op_where", lang)
     if not dst.exists():
         return say("folder_not_found", lang, folder=str(dst))

@@ -40,6 +40,9 @@ class Pending:
     """
     choices: list[Choice]
     lang: str = "ru"
+    # Свободный ответ («на флэшку»): функция получает фразу и возвращает
+    # ответ Axel или None, если фраза не подходит как ответ.
+    free: Callable[[str], "str | None"] | None = None
 
     def match(self, text: str) -> Choice | None:
         """Ищем самую длинную совпавшую фразу среди всех вариантов
@@ -64,6 +67,10 @@ class Context:
     def ask(self, on_yes: Callable[[], str], on_no: Callable[[], str], lang: str = "ru") -> None:
         """Вопрос «да / нет»."""
         self.pending = Pending([Choice(YES_WORDS, on_yes), Choice(NO_WORDS, on_no)], lang)
+
+    def ask_free(self, handler: Callable[[str], "str | None"], lang: str = "ru") -> None:
+        """Вопрос с ответом в свободной форме («Куда?» → «на флешку»)."""
+        self.pending = Pending([Choice(NO_WORDS, lambda: "")], lang, free=handler)
 
     def ask_choice(self, choices: list[Choice], lang: str = "ru") -> None:
         """Вопрос с несколькими вариантами («первый, второй…», «заменить / оба / отмена»)."""

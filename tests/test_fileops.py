@@ -144,3 +144,46 @@ def test_english_move(env):
     assert reply.lang == "en" and reply.expects_answer
     respond("ес", {"en": "yes"})
     assert (env["flash"] / "Coursework").is_dir()
+
+
+@pytest.mark.parametrize("phrase", [
+    "переименуй файл тест в проверка",
+    "перемены тест в проверка",
+    "переименован и файл тест в проверка",
+    "переменной файл тест в проверку",
+])
+def test_rename_as_vosk_hears_it(env, phrase):
+    (env["desk"] / "Тест.docx").write_text("x")
+    reply = respond(phrase)
+    assert reply.expects_answer, reply.text
+    respond("да")
+    assert not (env["desk"] / "Тест.docx").exists()
+    assert any(p.name.startswith("Проверк") for p in env["desk"].iterdir())
+
+
+@pytest.mark.parametrize("phrase", [
+    "скопируй файл тест на флэшку", "скопировать файл тест на флажка", "скопируй тест на флешку",
+])
+def test_flash_spellings(env, phrase):
+    (env["desk"] / "Тест.docx").write_text("x")
+    reply = respond(phrase)
+    assert reply.expects_answer and "флешк" in reply.text, reply.text
+    respond("да")
+    assert (env["flash"] / "Тест.docx").exists()
+
+
+def test_where_question_accepts_answer(env):
+    (env["desk"] / "Тест.docx").write_text("x")
+    reply = respond("скопируй файл тест")
+    assert reply.expects_answer
+    reply = respond("на флэшку")
+    assert reply.expects_answer and "флешк" in reply.text
+    respond("да")
+    assert (env["flash"] / "Тест.docx").exists()
+
+
+def test_where_question_other_command_cancels(env):
+    (env["desk"] / "Тест.docx").write_text("x")
+    respond("скопируй файл тест")
+    reply = respond("подбрось монетку")
+    assert "ор" in reply.text.lower() or "решк" in reply.text.lower()

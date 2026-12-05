@@ -76,3 +76,42 @@ def test_intents(phrase, intent):
 def test_claude_code_opens_claude():
     from commands import apps
     assert apps.find_app("запусти клод код", apps.DEFAULT_APPS)["process"] == "claude.exe"
+
+
+def test_timer_grammar(monkeypatch):
+    class FakeTimer:
+        def __init__(self, s, fn):
+            self.fn, self.daemon = fn, False
+            FakeTimer.last = self
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            pass
+    monkeypatch.setattr(extras.threading, "Timer", FakeTimer)
+    heard = []
+    dispatcher.set_notifier(lambda r: heard.append(r))
+    reply = respond("поставь таймер на одну минуту")
+    assert "1 минуту" in reply.text and "одну минуту" in reply.to_speak
+    assert "минута" not in reply.text
+    FakeTimer.last.fn()
+    assert "прошло" not in heard[0].text and not any(c.isdigit() for c in heard[0].to_speak)
+    reply = respond("таймер на двадцать одну секунду")
+    assert "двадцать одну секунду" in reply.to_speak
+    respond("отмени таймер")
+
+
+def test_claude_code_beats_vs_code():
+    from commands import apps
+    launched = []
+    import pytest as _p  # noqa
+    mp = _p.MonkeyPatch()
+    mp.setattr(apps, "_launch", lambda app: launched.append(app["process"]) or True)
+    try:
+        respond("запусти клад код", {"names": "claude code"})
+        respond("запусти код", {"names": "claude code"})
+        respond("запусти вс код")
+    finally:
+        mp.undo()
+    assert launched == ["claude.exe", "claude.exe", "Code.exe"]

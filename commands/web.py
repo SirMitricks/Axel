@@ -13,7 +13,7 @@ from commands.phrases import say
 # Запасной вариант, если браузер по умолчанию не удалось найти в реестре.
 FALLBACK_URL = "https://ya.ru"
 
-# ДОПУЩЕНИЕ: стартовый список сайтов, Nita его ещё не утверждала.
+# Сайты для «открой сайт …» (список утвердила Nita).
 SITES: dict[str, dict] = {
     "youtube": {"title": "YouTube", "names": ["ютуб", "ютюб", "ютубе", "youtube", "you tube"],
                 "url": "https://www.youtube.com"},

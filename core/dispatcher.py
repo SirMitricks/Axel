@@ -75,7 +75,7 @@ class Intent:
 
 
 def _time(_text, lang, _alt):
-    return info.time_reply(lang=lang)
+    return info.time_reply_live(lang=lang)
 
 
 def _date(_text, lang, _alt):
@@ -87,7 +87,9 @@ def _browser(_text, lang, _alt):
 
 
 def _greeting(_text, lang, _alt):
-    return say("greeting", lang)
+    from datetime import datetime
+    from commands.phrases import part_of_day
+    return say("greeting_" + part_of_day(datetime.now().hour), lang)
 
 
 # Порядок важен: более конкретные намерения выше.
@@ -138,9 +140,11 @@ def detect(text: str, lang: str = "ru") -> tuple[Intent | None, str]:
 def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
     try:
         result = intent.handler(text, lang, alt_texts)
-        if isinstance(result, tuple):
-            return Reply(result[0], lang, result[1])
-        return Reply(result, lang)
+        text_out, speech = result if isinstance(result, tuple) else (result, None)
+        # «+» — метка ударения для Silero: в речь идёт, на экран нет.
+        if speech is None and "+" in text_out:
+            speech = text_out
+        return Reply(text_out.replace("+", ""), lang, speech)
     except Exception as exc:  # команда не должна ронять помощника
         return Reply(say("error", lang, error=str(exc)), lang)
 

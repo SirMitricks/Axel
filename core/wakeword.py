@@ -302,7 +302,8 @@ class WakeLoop:
         alt = {}
         for lang, rec in self.extra.items():
             parts = self._alt_parts.get(lang, []) + [rec.final()]
-            text = strip_wake_word(" ".join(p for p in parts if p), self.detector.words)
+            joined = " ".join(p for p in parts if p).replace("[unk]", " ")
+            text = strip_wake_word(joined, self.detector.words)
             if text:
                 alt[lang] = text
         return alt

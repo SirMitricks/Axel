@@ -23,6 +23,8 @@ from core.recognizer import ModelNotFoundError, Recognizer, load_model, recogniz
 from core.speaker import Speaker, default_engine
 from core.wakeword import check_vocabulary, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
+from core.hotkey import start_hotkey
+from core.micbusy import other_app_uses_mic
 from commands import phrases
 
 STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
@@ -128,6 +130,7 @@ def run_assistant(cfg: dict) -> int:
             print(f"Английская модель не найдена ({en_path}), работаю только по-русски.")
 
     wcfg = WakeConfig.from_dict(cfg.get("wakeword"))
+    wopts = cfg.get("wakeword") or {}
     sr = audio["sample_rate"]
     listener = Listener(sample_rate=sr, device=audio["device"], blocksize=audio["blocksize"])
     speaker = Speaker.from_config(tts, listener=listener)
@@ -173,7 +176,8 @@ def run_assistant(cfg: dict) -> int:
 
     loop = WakeLoop(listener, detector, Recognizer(model, sr), speaker,
                     on_command, config=wcfg, on_state=on_state, extra_recognizers=extra,
-                    ask_phrase=lambda: phrases.say("wake_followup", "ru"))
+                    ask_phrase=lambda: phrases.say("wake_followup", "ru"),
+                    mic_busy=other_app_uses_mic if wopts.get("auto_pause", True) else None)
     def present(reply) -> None:
         print(f"Axel: {reply.text}")
         speech = getattr(reply, "speech", None) or reply.text
@@ -183,6 +187,10 @@ def run_assistant(cfg: dict) -> int:
     if hasattr(dispatcher, "set_notifier"):
         # таймеры и напоминания звучат из своего потока — передаём в цикл
         dispatcher.set_notifier(lambda reply: loop.post(lambda: present(reply)))
+
+    hotkey = wopts.get("hotkey", "ctrl+alt+a")
+    if hotkey and start_hotkey(hotkey, loop.toggle_pause):
+        print(f"Пауза: «Аксель, не слушай» или {hotkey}.")
 
     with listener:
         speak(phrases.say("startup", "ru"))

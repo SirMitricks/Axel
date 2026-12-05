@@ -50,6 +50,8 @@
     "en_words": [
       "axel",
       "axle"
-    ]
+    ],
+    "auto_pause": true,
+    "hotkey": "ctrl+alt+a"
   }
 }

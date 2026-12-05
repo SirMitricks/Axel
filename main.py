@@ -23,7 +23,16 @@ from core.speaker import Pyttsx3Engine, Speaker
 from core.wakeword import State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
 
-STOP_WORDS = {"стоп", "выход", "хватит"}
+STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
+
+
+def is_stop_command(text: str) -> bool:
+    """Команда выхода. Малая модель Vosk иногда слышит «стоп» как «столова»,
+    «сто», «стол», поэтому одно слово на «сто…» тоже считаем выходом."""
+    words = text.lower().split()
+    if STOP_WORDS & set(words):
+        return True
+    return len(words) == 1 and words[0].startswith("сто")
 
 
 def _setup_console() -> None:
@@ -60,7 +69,7 @@ def run_echo(cfg: dict) -> int:
             if not text:
                 continue
             print(f"Вы: {text}")
-            if STOP_WORDS & set(text.split()):
+            if is_stop_command(text):
                 speaker.say("До свидания")
                 return 0
             speaker.say(f"Вы сказали: {text}")
@@ -89,7 +98,7 @@ def run_assistant(cfg: dict) -> int:
 
     def on_command(text: str) -> None:
         print(f"Вы: {text}")
-        if STOP_WORDS & set(text.split()):
+        if is_stop_command(text):
             speaker.say("До свидания")
             loop.stop()
             return

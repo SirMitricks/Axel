@@ -25,6 +25,7 @@ from typing import Callable
 
 from commands import apps, files, folders, info, web
 from commands.phrases import say
+from core.context import CONTEXT
 
 # Совпадает со списком из core/wakeword.py (этап 2) + английский вариант.
 WAKE_WORDS = {
@@ -39,6 +40,9 @@ class Reply:
     text: str
     lang: str  # "ru" или "en" — каким голосом озвучивать
     speech: str | None = None  # что произнести; None — произнести text
+    # True — Axel задал вопрос и ждёт ответа («Заменить?»): этап 2 может
+    # сразу слушать ответ без слова «Аксель».
+    expects_answer: bool = False
 
     @property
     def to_speak(self) -> str:
@@ -164,8 +168,40 @@ def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
         return Reply(say("error", lang, error=str(exc)), lang)
 
 
+YES_WORDS = {"да", "ага", "конечно", "заменяй", "замени", "заменить", "давай", "можно", "угу",
+             "yes", "yeah", "yep", "sure", "replace", "ok", "okay"}
+NO_WORDS = {"нет", "не", "неа", "не надо", "отмена", "отмени", "оставь", "не заменяй",
+            "no", "nope", "cancel", "keep"}
+
+
+def _answer(text: str, alt: dict[str, str]) -> str | None:
+    """«да» / «нет» на вопрос Axel (по русскому или английскому тексту)."""
+    for raw, lang in ((text, "ru"), (alt.get("en", ""), "en")):
+        clean = normalize(raw, lang)
+        if not clean:
+            continue
+        words = clean.split()
+        if clean in NO_WORDS or words[0] in NO_WORDS:
+            return "no"
+        if clean in YES_WORDS or words[0] in YES_WORDS:
+            return "yes"
+    return None
+
+
 def respond(text: str, alt: dict[str, str] | None = None) -> Reply:
+    return _finish(_respond(text, alt))
+
+
+def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
     alt = alt or {}
+    pending = CONTEXT.pending
+    if pending is not None:
+        CONTEXT.pending = None
+        answer = _answer(text, alt)
+        if answer is not None:
+            handler = pending.on_yes if answer == "yes" else pending.on_no
+            return _finish(Reply(handler(), pending.lang))
+        # не ответ на вопрос — считаем новой командой
     names = normalize(alt["names"], "en") if alt.get("names") else ""
     en_text = normalize(alt["en"], "en") if alt.get("en") else ""
 
@@ -179,6 +215,11 @@ def respond(text: str, alt: dict[str, str] | None = None) -> Reply:
             return _run(en_intent, en_text, "en", [names] if names else [])
 
     return Reply(say("unknown", "ru"), "ru")
+
+
+def _finish(reply: Reply) -> Reply:
+    reply.expects_answer = CONTEXT.pending is not None
+    return reply
 
 
 def handle(text: str, alt: dict[str, str] | None = None) -> str:

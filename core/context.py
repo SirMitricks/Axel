@@ -12,9 +12,22 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 LOG_PATH = Path(__file__).resolve().parent.parent / "logs" / "actions.jsonl"
 HISTORY_LIMIT = 50
+
+
+@dataclass
+class Pending:
+    """Вопрос, на который Axel ждёт ответа («Заменить файл?»).
+
+    on_yes / on_no возвращают фразу ответа. Если пользователь сказал что-то
+    другое, вопрос снимается и фраза обрабатывается как обычная команда.
+    """
+    on_yes: Callable[[], str]
+    on_no: Callable[[], str]
+    lang: str = "ru"
 
 
 @dataclass
@@ -23,6 +36,10 @@ class Context:
     last_file: Path | None = None
     history: list[dict] = field(default_factory=list)
     log_path: Path | None = LOG_PATH
+    pending: Pending | None = None
+
+    def ask(self, on_yes: Callable[[], str], on_no: Callable[[], str], lang: str = "ru") -> None:
+        self.pending = Pending(on_yes, on_no, lang)
 
     def remember(self, action: str, *, folder: Path | None = None, file: Path | None = None,
                  **extra) -> None:

@@ -126,3 +126,46 @@ def test_yandex_music_is_site_not_folder(fake_env, monkeypatch):
     monkeypatch.setattr(web.webbrowser, "open", lambda url, **kw: opened.append(url))
     respond("открой яндекс музыку")
     assert opened == ["https://music.yandex.ru"] and fake_env["opened"] == []
+
+
+def test_named_file_exists_asks_and_replaces(fake_env, monkeypatch):
+    from core import dispatcher
+    monkeypatch.setattr(dispatcher, "CONTEXT", fake_env["ctx"])
+    target = fake_env["desk"] / "Бюджет.txt"
+    target.write_text("старое", encoding="utf-8")
+    reply = respond("создай текстовый файл с названием бюджет")
+    assert reply.expects_answer and "Бюджет.txt" in reply.text
+    reply = respond("да")
+    assert not reply.expects_answer
+    assert target.read_text(encoding="utf-8") == ""
+    assert not (fake_env["desk"] / "Бюджет (2).txt").exists()
+
+
+def test_named_file_exists_asks_and_keeps(fake_env, monkeypatch):
+    from core import dispatcher
+    monkeypatch.setattr(dispatcher, "CONTEXT", fake_env["ctx"])
+    target = fake_env["desk"] / "Бюджет.txt"
+    target.write_text("старое", encoding="utf-8")
+    respond("создай текстовый файл с названием бюджет")
+    respond("нет, оставь")
+    assert target.read_text(encoding="utf-8") == "старое"
+
+
+def test_other_command_cancels_question(fake_env, monkeypatch):
+    from core import dispatcher
+    monkeypatch.setattr(dispatcher, "CONTEXT", fake_env["ctx"])
+    (fake_env["desk"] / "Бюджет.txt").write_text("старое", encoding="utf-8")
+    respond("создай текстовый файл с названием бюджет")
+    reply = respond("который час")
+    assert fake_env["ctx"].pending is None and not reply.expects_answer
+    assert (fake_env["desk"] / "Бюджет.txt").read_text(encoding="utf-8") == "старое"
+
+
+def test_english_yes(fake_env, monkeypatch):
+    from core import dispatcher
+    monkeypatch.setattr(dispatcher, "CONTEXT", fake_env["ctx"])
+    target = fake_env["desk"] / "Plan.txt"
+    target.write_text("old", encoding="utf-8")
+    respond("создай текстовый файл с названием plan")
+    respond("ес", {"en": "yes"})
+    assert target.read_text(encoding="utf-8") == ""

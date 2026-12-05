@@ -156,12 +156,25 @@ def create_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None)
     folder = folders.resolve_folder(strip_name(text)) or folders.known_folder("desktop")
     if not folder.exists():
         return say("folder_not_found", lang, folder=str(folder))
-    name = extract_name(text) or (ft.default_name_en if lang == "en" else ft.default_name)
-    path = unique_path(folder, name, ft.ext)
-    if ft.template:
-        shutil.copyfile(TEMPLATES / ft.template, path)
-    else:
-        path.write_text("", encoding="utf-8")
-    CONTEXT.remember("create_file", file=path, type=ft.key)
-    return say("file_created", lang, what=ft.title_en if lang == "en" else ft.title,
-               name=path.stem, where=folders.folder_title(folder, lang))
+    given = extract_name(text)
+    name = given or (ft.default_name_en if lang == "en" else ft.default_name)
+    what = ft.title_en if lang == "en" else ft.title
+    where = folders.folder_title(folder, lang)
+
+    def write(path: Path) -> str:
+        if ft.template:
+            shutil.copyfile(TEMPLATES / ft.template, path)
+        else:
+            path.write_text("", encoding="utf-8")
+        CONTEXT.remember("create_file", file=path, type=ft.key)
+        return say("file_created", lang, what=what, name=path.stem, where=where)
+
+    target = folder / f"{name}{ft.ext}"
+    if given and target.exists():
+        # Имя назвали явно, а такой файл уже есть — спрашиваем (решение Nita).
+        def keep() -> str:
+            CONTEXT.remember("keep_file", file=target)
+            return say("file_kept", lang, name=target.name)
+        CONTEXT.ask(lambda: write(target), keep, lang)
+        return say("ask_replace", lang, name=target.name, where=where)
+    return write(unique_path(folder, name, ft.ext))

@@ -48,11 +48,15 @@ class Pending:
         """Ищем самую длинную совпавшую фразу среди всех вариантов
         («не заменяй» важнее, чем «заменяй»)."""
         padded = f" {text} "
+        tokens = text.split()
         best, best_len = None, 0
         for choice in self.choices:
             for w in choice.words:
-                if f" {w} " in padded and len(w) > best_len:
-                    best, best_len = choice, len(w)
+                # «~основа» — совпадение по началу слова («~таблиц» → «таблицу»)
+                hit = any(t.startswith(w[1:]) for t in tokens) if w.startswith("~") else f" {w} " in padded
+                size = len(w) - 1 if w.startswith("~") else len(w)
+                if hit and size > best_len:
+                    best, best_len = choice, size
         return best
 
 

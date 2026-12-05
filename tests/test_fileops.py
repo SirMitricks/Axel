@@ -285,3 +285,71 @@ def test_not_found_has_no_space_before_comma(env):
     for _ in range(8):
         reply = respond("удали файл несуществующий")
         assert " ," not in reply.text and "  " not in reply.text
+
+
+# ---- по логу Nita 21:28–21:32 ----
+
+def test_delete_several_files(env):
+    (env["desk"] / "Тест.docx").write_text("x")
+    (env["desk"] / "Кент.docx").write_text("x")
+    reply = respond("удали файлы тест и кент")
+    assert reply.expects_answer and "Тест.docx" in reply.text and "Кент.docx" in reply.text
+    respond("да")
+    assert sorted(env["recycled"]) == ["Кент.docx", "Тест.docx"]
+
+
+def test_move_several_files_with_clash(env):
+    (env["desk"] / "Отчет.txt").write_text("новый", encoding="utf-8")
+    (env["desk"] / "Бюджет.txt").write_text("x", encoding="utf-8")
+    (env["flash"] / "Отчет.txt").write_text("старый", encoding="utf-8")
+    respond("перенеси отчет и бюджет на флешку")
+    reply = respond("да")
+    assert reply.expects_answer and "Отчет.txt" in reply.text
+    respond("оставь оба")
+    names = sorted(p.name for p in env["flash"].iterdir())
+    assert names == ["Бюджет.txt", "Отчет (2).txt", "Отчет.txt"]
+
+
+def test_several_files_one_ambiguous(env):
+    (env["desk"] / "Тест.docx").write_text("x")
+    (env["desk"] / "Тест.xlsx").write_text("x")
+    (env["desk"] / "Кент.docx").write_text("x")
+    reply = respond("удали тест и кент")
+    assert not reply.expects_answer and "Тест.docx" in reply.text
+
+
+def test_open_file_in_notepad(env, monkeypatch):
+    from commands import apps
+    (env["desk"] / "README.md").write_text("x")
+    monkeypatch.setattr(apps, "app_exe", lambda app: "notepad.exe" if app["process"] == "notepad.exe" else None)
+    used = []
+    monkeypatch.setattr(folders, "open_with", lambda p, exe: used.append((p.name, exe)))
+    reply = respond("открой файл readme.md в блокноте")
+    assert used == [("README.md", "notepad.exe")] and "Блокнот" in reply.text
+
+
+_ORIGINAL_OPEN = folders._open_in_explorer  # фикстура env подменяет её в тестах
+
+
+def test_no_app_for_file_falls_back_to_notepad(monkeypatch, tmp_path):
+    import subprocess
+    f = tmp_path / "README.md"
+    f.write_text("x")
+    calls = []
+    monkeypatch.setattr(folders.sys, "platform", "win32")
+    def boom(path):
+        raise OSError("Приложение не найдено")
+    monkeypatch.setattr(folders.os, "startfile", boom, raising=False)
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: calls.append(cmd))
+    _ORIGINAL_OPEN(f)
+    assert calls == [["notepad.exe", str(f)]]
+
+
+def test_error_is_not_read_aloud(env, monkeypatch):
+    from commands.phrases import PHRASES
+    def boom(p):
+        raise OSError("[WinError -2147221003] Приложение не найдено: C:\\\\x")
+    monkeypatch.setattr(folders, "_open_in_explorer", boom)
+    (env["desk"] / "README.md").write_text("x")
+    reply = respond("открой файл readme.md")
+    assert reply.to_speak in PHRASES["ru"]["error_short"] and "WinError" in reply.text

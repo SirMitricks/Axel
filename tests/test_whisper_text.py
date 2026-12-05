@@ -97,3 +97,8 @@ def test_digits(monkeypatch):
 
 def test_time_question():
     assert detect("Который час?")[0].name == "time"
+
+
+@pytest.mark.parametrize("wake", ["Аксель", "Axel", "Аксел", "Акcель", "аксель,", "AXEL"])
+def test_wake_word_spellings_are_stripped(wake):
+    assert normalize(f"{wake} открой steam") == "открой steam"

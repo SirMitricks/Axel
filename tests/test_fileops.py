@@ -1,0 +1,146 @@
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from commands import drives, fileops, files, folders  # noqa: E402
+from core import context, dispatcher  # noqa: E402
+from core.dispatcher import respond  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def env(tmp_path, monkeypatch):
+    desk, down, flash, flash2 = (tmp_path / n for n in ("Desktop", "Downloads", "E", "F"))
+    for d in (desk, down, flash, flash2):
+        d.mkdir()
+    places = {"desktop": desk, "downloads": down}
+    monkeypatch.setattr(folders, "known_folder", lambda key: places.get(key, tmp_path / key))
+    ctx = context.Context(log_path=tmp_path / "log.jsonl")
+    for mod in (folders, files, fileops, dispatcher):
+        monkeypatch.setattr(mod, "CONTEXT", ctx)
+    # одна флешка E по умолчанию
+    flashes = [drives.Drive("E", "KINGSTON", True)]
+    monkeypatch.setattr(drives, "removable_drives", lambda: flashes)
+    monkeypatch.setattr(drives.Drive, "path", property(lambda d: tmp_path / d.letter))
+    recycled = []
+
+    def fake_recycle(p):
+        recycled.append(p.name)
+        import shutil
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+    monkeypatch.setattr(fileops, "_recycle", fake_recycle)
+    monkeypatch.setattr(folders, "_open_in_explorer", lambda p: None)
+    return {"desk": desk, "down": down, "flash": flash, "flash2": flash2, "ctx": ctx,
+            "flashes": flashes, "recycled": recycled}
+
+
+def test_move_folder_to_flash_with_confirmation(env):
+    (env["desk"] / "Курсовая работа").mkdir()
+    (env["desk"] / "Курсовая работа" / "глава1.docx").write_text("x")
+    reply = respond("аксель перенеси папку курсовая с рабочего стола на флешку")
+    assert reply.expects_answer
+    assert "Курсовая работа" in reply.text and "флешк" in reply.text
+    assert (env["desk"] / "Курсовая работа").exists()  # пока не подтвердили — ничего не трогаем
+    reply = respond("да")
+    assert (env["flash"] / "Курсовая работа" / "глава1.docx").exists()
+    assert not (env["desk"] / "Курсовая работа").exists()
+
+
+def test_cancel_move(env):
+    (env["desk"] / "Отчет.txt").write_text("x")
+    respond("перенеси файл отчет на флешку")
+    respond("нет")
+    assert (env["desk"] / "Отчет.txt").exists() and not (env["flash"] / "Отчет.txt").exists()
+
+
+def test_copy_keeps_original(env):
+    (env["down"] / "Бюджет.xlsx").write_text("x")
+    respond("скопируй файл бюджет из загрузок на рабочий стол")
+    respond("да")
+    assert (env["down"] / "Бюджет.xlsx").exists() and (env["desk"] / "Бюджет.xlsx").exists()
+
+
+def test_several_matches_asks_which(env):
+    (env["desk"] / "Курсовая работа.docx").write_text("1")
+    (env["desk"] / "Курсовая старая.docx").write_text("2")
+    reply = respond("перенеси курсовую на флешку")
+    assert reply.expects_answer and "Курсовая работа.docx" in reply.text and "Курсовая старая.docx" in reply.text
+    reply = respond("вторую")
+    assert reply.expects_answer and "Курсовая старая.docx" in reply.text
+    respond("да")
+    assert (env["flash"] / "Курсовая старая.docx").exists()
+    assert (env["desk"] / "Курсовая работа.docx").exists()
+
+
+def test_several_flash_drives_asks_which(env):
+    env["flashes"].append(drives.Drive("F", "", True))
+    (env["desk"] / "Отчет.txt").write_text("x")
+    reply = respond("перенеси отчет на флешку")
+    assert reply.expects_answer and "E" in reply.text and "F" in reply.text
+    reply = respond("эф")
+    assert reply.expects_answer
+    respond("да")
+    assert (env["flash2"] / "Отчет.txt").exists()
+
+
+def test_no_flash(env):
+    env["flashes"].clear()
+    (env["desk"] / "Отчет.txt").write_text("x")
+    reply = respond("перенеси отчет на флешку")
+    assert not reply.expects_answer and (env["desk"] / "Отчет.txt").exists()
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("заменить", {"Отчет.txt": "новый"}),
+    ("оставь оба", {"Отчет.txt": "старый", "Отчет (2).txt": "новый"}),
+    ("отмена", {"Отчет.txt": "старый"}),
+])
+def test_clash_asks_what_to_do(env, answer, expected):
+    (env["desk"] / "Отчет.txt").write_text("новый", encoding="utf-8")
+    (env["flash"] / "Отчет.txt").write_text("старый", encoding="utf-8")
+    respond("перенеси отчет на флешку")
+    reply = respond("да")
+    assert reply.expects_answer and "Отчет.txt" in reply.text
+    respond(answer)
+    got = {p.name: p.read_text(encoding="utf-8") for p in env["flash"].iterdir()}
+    assert got == expected
+
+
+def test_rename(env):
+    (env["desk"] / "Курсовая.docx").write_text("x")
+    reply = respond("переименуй файл курсовая в диплом")
+    assert "Диплом" in reply.text
+    respond("да")
+    assert (env["desk"] / "Диплом.docx").exists() and not (env["desk"] / "Курсовая.docx").exists()
+
+
+def test_delete_goes_to_recycle_bin_after_yes(env):
+    (env["desk"] / "Telegram.lnk").write_text("x")
+    reply = respond("удали ярлык телеграм с рабочего стола")
+    assert "корзин" in reply.text and env["recycled"] == []
+    respond("да")
+    assert env["recycled"] == ["Telegram.lnk"]
+
+
+def test_move_here_uses_context(env):
+    (env["desk"] / "Фото.jpg").write_text("x")
+    respond("открой загрузки")
+    respond("перенеси фото с рабочего стола сюда")
+    respond("да")
+    assert (env["down"] / "Фото.jpg").exists()
+
+
+def test_not_found(env):
+    reply = respond("перенеси файл несуществующий на флешку")
+    assert not reply.expects_answer
+
+
+def test_english_move(env):
+    (env["desk"] / "Coursework").mkdir()
+    reply = respond("муф", {"en": "move folder coursework from desktop to flash drive"})
+    assert reply.lang == "en" and reply.expects_answer
+    respond("ес", {"en": "yes"})
+    assert (env["flash"] / "Coursework").is_dir()

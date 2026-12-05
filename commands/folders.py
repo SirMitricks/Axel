@@ -79,6 +79,10 @@ def resolve_folder(text: str) -> Path | None:
         for root in [drive, CONTEXT.last_folder, known_folder("desktop")]:
             if root and (root / sub).is_dir():
                 return root / sub
+        from commands.fileops import find_folder
+        found = find_folder(sub, [drive] if drive else None)
+        if found:
+            return found
         return (drive or CONTEXT.last_folder or known_folder("desktop")) / sub
     if base:
         return base

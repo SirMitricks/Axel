@@ -52,7 +52,9 @@ class Reply:
 def normalize(text: str, lang: str = "ru") -> str:
     """Строчные буквы, ё→е, без пунктуации, без слова активации и вежливых слов."""
     text = (text or "").lower().replace("ё", "е")
-    text = re.sub(r"[^\w\s-]", " ", text)
+    # точку внутри слова оставляем: «readme.md», «v1.2»
+    text = re.sub(r"(?<=\w)\.(?=\w)", "\u0000", text)
+    text = re.sub(r"[^\w\s\u0000-]", " ", text).replace("\u0000", ".")
     skip = set(WAKE_WORDS.get(lang, ())) | set(FILLER_WORDS)
     return " ".join(w for w in text.split() if w not in skip)
 
@@ -108,7 +110,7 @@ CLOSE_EN = ("close", "quit", "exit", "kill")
 INTENTS: dict[str, list[Intent]] = {
     "ru": [
         Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
-                           ("переимен",), ("перемен",), ("удал",)], fileops.file_op),
+                           ("переимен",), ("перемен",), ("удал",), ("=вдали",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
         Intent("timer_cancel", [("отмен", "таймер"), ("выключ", "таймер"), ("останов", "таймер")],
                extras.cancel_timer),
@@ -142,7 +144,8 @@ INTENTS: dict[str, list[Intent]] = {
     "en": [
         Intent("file_op", [("move",), ("copy",), ("rename",), ("delete",), ("remove",), ("trash",)],
                fileops.file_op, exact=True),
-        Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file),
+        Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file,
+               exact=True),
         Intent("timer_cancel", [("cancel", "timer"), ("stop", "timer")], extras.cancel_timer, exact=True),
         Intent("timer_left", [("how", "much", "left"), ("how", "long", "left"), ("time", "left")],
                extras.timer_left, exact=True),
@@ -151,8 +154,8 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("dice", [("dice",), ("die",)], extras.dice, exact=True),
         Intent("random", [("random",)], extras.random_number, exact=True),
         Intent("abilities", [("what", "can", "you", "do"), ("help",)], extras.abilities, exact=True),
-        Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app),
-        Intent("open_site", [("site",), ("website",)], web.open_site),
+        Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app, exact=True),
+        Intent("open_site", [("site",), ("website",)], web.open_site, exact=True),
         Intent("open_last_file", [(v, w) for v in OPEN_EN for w in ("it", "last")],
                folders.open_last_file, exact=True),
         Intent("open_file", [("open", "file"), ("open", "dot"), ("find", "file")], fileops.open_file,
@@ -160,10 +163,10 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("open_folder", [(v, w) for v in OPEN_EN for w in
                                ("downloads", "documents", "desktop", "drive", "folder",
                                 "pictures", "music", "videos")], folders.open_folder, exact=True),
-        Intent("open_browser", [(v, "browser") for v in OPEN_EN] + [("browser",)], _browser),
-        Intent("time", [("what", "time"), ("time",)], _time),
-        Intent("date", [("what", "day"), ("what", "date"), ("date",), ("today",)], _date),
-        Intent("open_app", [(v,) for v in OPEN_EN], apps.open_app),
+        Intent("open_browser", [(v, "browser") for v in OPEN_EN] + [("browser",)], _browser, exact=True),
+        Intent("time", [("what", "time"), ("time",)], _time, exact=True),
+        Intent("date", [("what", "day"), ("what", "date"), ("date",), ("today",)], _date, exact=True),
+        Intent("open_app", [(v,) for v in OPEN_EN], apps.open_app, exact=True),
         Intent("greeting", [("hello",), ("hi",), ("hey",), ("good", "morning"),
                             ("good", "evening"), ("good", "afternoon")], _greeting,
                exact=True),

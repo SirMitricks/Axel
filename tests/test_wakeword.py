@@ -322,3 +322,12 @@ def test_question_without_answer_returns_to_idle():
     loop.on_command = lambda t, a: True
     loop.run()
     assert rest[-2][-1] == State.IDLE
+
+
+def test_posted_actions_run_in_loop_while_idle():
+    import threading
+    loop, commands, speaker, *_ = make_loop(words("тишина", "тишина", "тишина"))
+    t = threading.Thread(target=lambda: loop.post(lambda: speaker.say("Таймер!")))
+    t.start(); t.join()
+    loop.run()
+    assert speaker.said == ["Таймер!"]

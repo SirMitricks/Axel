@@ -19,7 +19,7 @@ import sys
 
 from core.config import PROJECT_ROOT, load_config, resolve_path
 from core.listener import Listener, list_input_devices
-from core.recognizer import ModelNotFoundError, load_model, recognize_wav
+from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
 from core.speaker import Speaker, default_engine
 from core.wakeword import check_vocabulary, make_start_verifier, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher

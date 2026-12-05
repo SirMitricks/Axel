@@ -29,6 +29,19 @@ PHRASES = [
     "включи следующий трек",
     "найди рецепт пиццы",
 ]
+# смешанная речь: английские названия внутри русской фразы
+MIXED = [
+    "открой диск N",
+    "запусти Steam",
+    "открой Discord",
+    "открой README точка md",
+    "переименуй файл в backend",
+    "запусти VS Code",
+    "найди на YouTube lo-fi music",
+]
+# подсказка Whisper: такие слова пишутся латиницей
+PROMPT = ("Команды голосовому помощнику. Открой Steam, Discord, Telegram, VS Code, YouTube. "
+          "Файл README.md, папка backend, диск N.")
 
 
 def sapi_to_wav(text: str, path: Path, voice_hint: str = "pavel") -> None:
@@ -84,19 +97,25 @@ def main() -> None:
     parser.add_argument("--models", nargs="*", default=["base", "small"])
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--beam", type=int, default=1)
-    parser.add_argument("--record", type=float, default=0, help="записать N секунд с микрофона")
+    parser.add_argument("--record", type=float, default=0,
+                        help="прочитать каждую фразу в микрофон, N секунд на фразу")
+    parser.add_argument("--no-tts", action="store_true", help="только записи с микрофона")
     args = parser.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="axel_bench_"))
     samples: list[tuple[str, Path]] = []
-    for i, text in enumerate(PHRASES):
-        path = tmp / f"tts_{i}.wav"
-        sapi_to_wav(text, path)
-        samples.append((text, path))
+    if not args.no_tts:
+        for i, text in enumerate(PHRASES + MIXED):
+            path = tmp / f"tts_{i}.wav"
+            sapi_to_wav(text, path)
+            samples.append((text, path))
     if args.record:
-        path = tmp / "mic.wav"
-        record_wav(args.record, path, load_config()["audio"]["device"])
-        samples.append(("(ваша речь)", path))
+        device = load_config()["audio"]["device"]
+        for i, text in enumerate(PHRASES + MIXED):
+            input(f"\nНажмите Enter и скажите: «{text}»")
+            path = tmp / f"mic_{i}.wav"
+            record_wav(args.record, path, device)
+            samples.append(("🎤 " + text, path))
 
     print(f"\n=== Vosk ({load_config()['vosk']['model_path']}) ===")
     from core.recognizer import load_model, recognize_wav
@@ -114,12 +133,22 @@ def main() -> None:
         wm = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=args.threads)
         print(f"\n=== faster-whisper {name} int8, {args.threads} потока, beam {args.beam} "
               f"(загрузка {time.perf_counter() - t:.1f} с, память процесса {rss_mb()}) ===")
-        for text, path in samples:
-            t = time.perf_counter()
-            segments, _ = wm.transcribe(str(path), language="ru", beam_size=args.beam,
-                                        vad_filter=False, condition_on_previous_text=False)
-            out = " ".join(s.text.strip() for s in segments)
-            print(f"{time.perf_counter() - t:5.2f} с / {wav_seconds(path):.1f} с аудио | {text!r} → {out!r}")
+        for mode, kwargs in [
+            ("ru", dict(language="ru")),
+            ("ru+подсказка", dict(language="ru", initial_prompt=PROMPT)),
+            ("авто+подсказка", dict(language=None, initial_prompt=PROMPT)),
+        ]:
+            print(f"--- режим: {mode}")
+            total = 0.0
+            for text, path in samples:
+                t = time.perf_counter()
+                segments, _ = wm.transcribe(str(path), beam_size=args.beam, vad_filter=False,
+                                            condition_on_previous_text=False, **kwargs)
+                out = " ".join(s.text.strip() for s in segments)
+                dt = time.perf_counter() - t
+                total += dt
+                print(f"{dt:5.2f} с / {wav_seconds(path):.1f} с аудио | {text!r} → {out!r}")
+            print(f"среднее: {total / max(1, len(samples)):.2f} с на фразу")
         print(f"память процесса после распознавания: {rss_mb()}")
         del wm
 

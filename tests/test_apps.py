@@ -22,6 +22,12 @@ APPS = apps.DEFAULT_APPS
     ("закрой программу телеграм", "telegram"),
     ("открой телеграма", "telegram"),   # неточное распознавание
     ("запусти дискот", "discord"),
+    ("запусти с тем", "steam"),       # так Vosk слышит «стим»
+    ("запусти стем", "steam"),
+    ("запусти ди скотт", "discord"),  # так Vosk слышит «дискорд»
+    ("open vs code", "vscode"),       # английские имена для второй модели
+    ("запусти visual studio code", "vscode"),
+    ("запусти telegram", "telegram"),
 ])
 def test_find_app(phrase, key):
     assert apps.find_app(phrase, APPS) is APPS[key]

@@ -32,7 +32,7 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "steam": {
         "title": "Стим",
-        "names": ["стим", "стиме", "стима", "steam"],
+        "names": ["стим", "стиме", "стима", "с тем", "стем", "steam"],
         "launch": [r"%ProgramFiles(x86)%\Steam\steam.exe", r"%ProgramFiles%\Steam\steam.exe",
                    "uri:steam://open/main"],
         "shortcut": "Steam",
@@ -40,14 +40,15 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "discord": {
         "title": "Дискорд",
-        "names": ["дискорд", "дискот", "discord"],
+        "names": ["дискорд", "дискот", "ди скотт", "ди скот", "discord"],
         "launch": [[r"%LOCALAPPDATA%\Discord\Update.exe", "--processStart", "Discord.exe"]],
         "shortcut": "Discord",
         "process": "Discord.exe",
     },
     "vscode": {
         "title": "VS Code",
-        "names": ["вс код", "ви эс код", "визуал студио код", "вскод", "код", "vscode"],
+        "names": ["вс код", "ви эс код", "визуал студио код", "вскод", "код", "vscode", "vs code",
+                  "visual studio code", "visual studio", "code"],
         "launch": [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe",
                    r"%ProgramFiles%\Microsoft VS Code\Code.exe"],
         "shortcut": "Visual Studio Code",

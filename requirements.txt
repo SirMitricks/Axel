@@ -1,0 +1,5 @@
+vosk>=0.3.45
+sounddevice>=0.5
+pyttsx3>=2.99
+comtypes>=1.4; sys_platform == "win32"
+SpeechRecognition>=3.10  # бесплатное распознавание Google (stt.engine = "google")

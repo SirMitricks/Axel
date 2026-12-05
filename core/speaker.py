@@ -17,6 +17,7 @@ Axel пишет предупреждение в лог и говорит чер�
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import threading
 import time
@@ -36,6 +37,14 @@ LANG_MARKERS = {
 }
 # для обратной совместимости
 RUSSIAN_MARKERS = LANG_MARKERS["ru"]
+
+# ручное ударение Silero: «зам+ок» — «+» перед ударной гласной
+_STRESS_MARK = re.compile(r"\+(?=[аеёиоуыэюяАЕЁИОУЫЭЮЯaeiouyAEIOUY])")
+
+
+def strip_stress_marks(text: str) -> str:
+    """Убрать ударения «+» для движков, которые их не понимают (SAPI, pyttsx3)."""
+    return _STRESS_MARK.sub("", text)
 
 
 class TTSEngine(Protocol):
@@ -100,7 +109,7 @@ class Pyttsx3Engine:
 
     def say(self, text: str, lang: str = "ru") -> None:
         engine = self._get()
-        engine.say(text)
+        engine.say(strip_stress_marks(text))
         engine.runAndWait()
 
     def voices(self) -> list[tuple[str, str]]:
@@ -207,7 +216,7 @@ class SapiEngine:
         if token is not None and self._local.current is not token:
             sp.Voice = token
             self._local.current = token
-        sp.Speak(text, 0)  # 0 = SVSFDefault: синхронно
+        sp.Speak(strip_stress_marks(text), 0)  # 0 = SVSFDefault: синхронно
 
     def voices(self) -> list[tuple[str, str]]:
         return [(t.GetDescription(), t.Id) for t in self._tokens(self._get())]

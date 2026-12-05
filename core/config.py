@@ -27,10 +27,23 @@ DEFAULTS: dict[str, Any] = {
         "model_path": "models/vosk-model-small-ru-0.22",
     },
     "tts": {
-        # None — первый русский голос в системе; можно часть названия ("Irina")
+        # "silero" — нейросетевой голос (нужен torch), "sapi" — голоса Windows
+        "engine": "sapi",
+        # голоса Windows (основной для "sapi" и запасной для "silero"):
+        # часть названия ("Pavel", "Irina"); None — первый голос нужного языка
         "voice": None,
+        "voice_en": None,
         "rate": 180,
         "volume": 1.0,
+        "silero": {
+            "model_dir": "models/silero",
+            "sample_rate": 48000,
+            "threads": 4,
+            "languages": {
+                "ru": {"model": "v5_5_ru", "speaker": "aidar"},
+                "en": {"model": "v3_en", "speaker": "en_0"},
+            },
+        },
     },
 }
 

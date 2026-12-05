@@ -8,6 +8,7 @@ Axel ждёт слово «Аксель», затем выполняет ком�
     python main.py --devices     # список микрофонов
     python main.py --voices      # список голосов
     python main.py --say "Привет"
+    python main.py --say "Hello" --lang en
     python main.py --wav file.wav
 """
 from __future__ import annotations
@@ -59,7 +60,7 @@ def run_echo(cfg: dict) -> int:
         blocksize=audio["blocksize"],
     )
     recognizer = Recognizer(model, audio["sample_rate"])
-    speaker = Speaker(tts["voice"], tts["rate"], tts["volume"], listener=listener)
+    speaker = Speaker.from_config(tts, listener=listener)
 
     with listener:
         speaker.say("Аксель на связи. Говорите.")
@@ -106,7 +107,7 @@ def run_assistant(cfg: dict) -> int:
     wcfg = WakeConfig.from_dict(cfg.get("wakeword"))
     sr = audio["sample_rate"]
     listener = Listener(sample_rate=sr, device=audio["device"], blocksize=audio["blocksize"])
-    speaker = Speaker(tts["voice"], tts["rate"], tts["volume"], listener=listener)
+    speaker = Speaker.from_config(tts, listener=listener)
 
     try:
         detectors = [WakeWordDetector(model, sr, wcfg.words)]
@@ -123,10 +124,7 @@ def run_assistant(cfg: dict) -> int:
     extra = {"en": Recognizer(en_model, sr)} if en_model is not None else {}
 
     def speak(text: str, lang: str = "ru") -> None:
-        try:
-            speaker.say(text, lang=lang)
-        except TypeError:  # Speaker без поддержки языка
-            speaker.say(text)
+        speaker.say(text, lang=lang)
 
     def on_command(text: str, alt: dict) -> None:
         print(f"Вы: {text}" + (f"   [en: {alt['en']}]" if alt.get("en") else ""))
@@ -158,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--devices", action="store_true", help="показать микрофоны")
     parser.add_argument("--voices", action="store_true", help="показать голоса")
     parser.add_argument("--say", metavar="ТЕКСТ", help="произнести текст и выйти")
+    parser.add_argument("--lang", default="ru", choices=["ru", "en"], help="язык для --say")
     parser.add_argument("--wav", metavar="ФАЙЛ", help="распознать WAV-файл и выйти")
     parser.add_argument("--echo", action="store_true",
                         help="режим этапа 1: повторять услышанное без «Аксель»")
@@ -180,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name}\n    {vid}")
         return 0
     if args.say:
-        Speaker(tts["voice"], tts["rate"], tts["volume"]).say(args.say)
+        Speaker.from_config(tts).say(args.say, lang=args.lang)
         return 0
     if args.wav:
         try:

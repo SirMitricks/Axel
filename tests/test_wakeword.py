@@ -27,13 +27,14 @@ class FakeGrammarRec:
         self.buf.append(w if w in self.words else "[unk]")
         return False
 
+    # как настоящий Vosk с грамматикой: «[unk]» остаётся в тексте
     def Result(self):
-        text = " ".join(x for x in self.buf if x != "[unk]")
+        text = " ".join(self.buf)
         self.buf = []
         return json.dumps({"text": text})
 
     def PartialResult(self):
-        return json.dumps({"partial": " ".join(x for x in self.buf if x != "[unk]")})
+        return json.dumps({"partial": " ".join(self.buf)})
 
     def Reset(self):
         self.buf = []
@@ -139,6 +140,7 @@ def make_loop(stream, extra=None, **cfg):
 def test_detector_fires_on_wake_word():
     d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
     assert not d.feed("привет".encode())
+    d.feed(SILENCE)
     assert d.feed("аксель".encode())
 
 
@@ -390,3 +392,16 @@ def test_pause_resume_phrases():
     assert not is_resume_command("не слушай")
     assert is_resume_command("слушай") and is_resume_command("wake up")
     assert not is_resume_command("открой браузер")
+
+
+def test_wake_word_must_start_the_phrase():
+    d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
+    # «сделай чтобы аксель» без паузы — не срабатывает
+    assert not any(d.feed(c) for c in words("сделай", "чтобы", "аксель"))
+    d.feed(SILENCE)  # пауза закрывает фразу
+    assert d.feed("аксель".encode())
+
+
+def test_wake_word_anywhere_if_allowed():
+    d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec, require_start=False)
+    assert any(d.feed(c) for c in words("сделай", "чтобы", "аксель"))

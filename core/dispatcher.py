@@ -55,8 +55,22 @@ def normalize(text: str, lang: str = "ru") -> str:
     # точку внутри слова оставляем: «readme.md», «v1.2»
     text = re.sub(r"(?<=\w)\.(?=\w)", "\u0000", text)
     text = re.sub(r"[^\w\s\u0000-]", " ", text).replace("\u0000", ".")
-    skip = set(WAKE_WORDS.get(lang, ())) | set(FILLER_WORDS)
-    return " ".join(w for w in text.split() if w not in skip)
+    # Слово активации срезаем в любом написании и на любом языке:
+    # Whisper пишет «Аксель», «Axel», «Аксел» или «Акcель» с латинской «c».
+    skip = {w for words in WAKE_WORDS.values() for w in words}
+    return " ".join(w for w in text.split()
+                    if _fold(w) not in skip and w not in FILLER_WORDS)
+
+
+# латинские буквы, похожие на русские (смешанное написание у Whisper)
+_HOMOGLYPHS = str.maketrans("aceopxyk", "асеорхук")
+
+
+def _fold(word: str) -> str:
+    """«акcель» с латинской c → «аксель»; чисто латинские слова не трогаем."""
+    if word.isascii():
+        return word
+    return word.translate(_HOMOGLYPHS)
 
 
 # handler(text, lang, alt_texts) -> str или (текст для экрана, текст для речи)

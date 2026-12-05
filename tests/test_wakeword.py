@@ -300,3 +300,25 @@ def test_custom_ask_phrase_source():
     loop._ask_phrase = lambda: "Чем помочь?"
     loop.run()
     assert speaker.said == ["Чем помочь?"] and commands == ["да"]
+
+
+def test_question_listens_for_answer_without_wake_word():
+    loop, commands, speaker, beeps, *_ = make_loop(
+        words("аксель", "создай", "файл", None, "да", None, "болтовня", None))
+    asked = []
+
+    def on_command(text, alt):
+        asked.append(text)
+        return text == "создай файл"
+
+    loop.on_command = on_command
+    loop.run()
+    assert asked == ["создай файл", "да"]
+    assert len(beeps) == 2
+
+
+def test_question_without_answer_returns_to_idle():
+    loop, commands, *rest = make_loop(words("аксель", "создай", None, *([None] * 12)))
+    loop.on_command = lambda t, a: True
+    loop.run()
+    assert rest[-2][-1] == State.IDLE

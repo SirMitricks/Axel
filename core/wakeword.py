@@ -190,6 +190,8 @@ class WakeLoop:
     """Связывает Listener, WakeWordDetector, Recognizer и Speaker из этапа 1.
 
     ``on_command(text, alt)`` — что делать с распознанной командой (этап 3,
+    dispatcher). Если он вернёт True, Axel задал вопрос, и следующая фраза
+    слушается сразу, без «Аксель». Подробнее: (этап 3,
     dispatcher). ``text`` — основной (русский) распознаватель, ``alt`` —
     тексты дополнительных распознавателей того же звука, например
     ``{"en": "open steam"}``. ``on_state(state)`` — для GUI (этап 6).
@@ -224,6 +226,7 @@ class WakeLoop:
         self._clock = clock
         self._rng = rng or random.Random()
         self._running = False
+        self._stopped = False
         self.state = State.IDLE
 
     # -- публичное -------------------------------------------------------
@@ -231,6 +234,7 @@ class WakeLoop:
     def run(self) -> None:
         """Блокирующий цикл. Остановить — stop() из другого потока."""
         self._running = True
+        self._stopped = False
         self._set_state(State.IDLE)
         chunks = self.listener.chunks()
         for chunk in chunks:
@@ -242,6 +246,7 @@ class WakeLoop:
 
     def stop(self) -> None:
         self._running = False
+        self._stopped = True
 
     def activate(self, chunks: Optional[Iterator[bytes]] = None, by_voice: bool = False) -> Optional[str]:
         """Обработать одну активацию. Вызывается по слову или кнопкой в GUI.
@@ -275,10 +280,33 @@ class WakeLoop:
             log.info("альтернативы: %s", alt)
         self._set_state(State.EXECUTING)
         try:
-            self.on_command(text, alt)
+            wants_answer = self.on_command(text, alt)
         except Exception:  # одна сломанная команда не должна ронять цикл
             log.exception("ошибка при выполнении команды %r", text)
+            wants_answer = False
+        if wants_answer and not self._stopped:
+            # Axel задал вопрос («Заменить?») — слушаем ответ без «Аксель»
+            self._await_answer(chunks)
         return text
+
+    def _await_answer(self, chunks: Iterator[bytes]) -> None:
+        self._set_state(State.LISTENING)
+        self._reset_recognizers()
+        if self.cfg.beep:
+            self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
+        text = self._listen_command(chunks)
+        self.detector.reset()
+        if not text:
+            return
+        alt = self._collect_alt()
+        self._set_state(State.EXECUTING)
+        try:
+            again = self.on_command(text, alt)
+        except Exception:
+            log.exception("ошибка при выполнении команды %r", text)
+            return
+        if again:
+            self._await_answer(chunks)
 
     # -- внутреннее ------------------------------------------------------
 

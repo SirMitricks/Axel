@@ -134,9 +134,15 @@ class WakeWordDetector:
         words: Optional[list[str]] = None,
         recognizer_factory: Callable[..., _KaldiLike] = _vosk_grammar_recognizer,
         require_start: bool = True,
+        verifier: Optional[Callable[[list[bytes]], bool]] = None,
+        max_buffer_chunks: int = 24,
     ):
+        """verifier(chunks) — проверка «Аксель в начале фразы» полной моделью:
+        получает звук текущей фразы до срабатывания. Без него правило
+        require_start держится только на «[unk]» (настоящий Vosk их не выдаёт)."""
         self.words = [normalize(w) for w in (words or DEFAULT_WAKE_WORDS)]
         self.require_start = require_start
+        self.verifier = verifier
         self.missing = check_vocabulary(model, self.words)
         if self.missing:
             log.warning("нет в словаре модели Vosk, не будут распознаваться: %s",
@@ -145,17 +151,38 @@ class WakeWordDetector:
                 raise ValueError("ни одного слова активации нет в словаре модели: "
                                  + ", ".join(self.words))
         self._rec = recognizer_factory(model, sample_rate, self.words)
+        self._utt: list[bytes] = []          # звук текущей фразы (с последней паузы)
+        self._max = max_buffer_chunks
+        self._rejected = False                # в этой фразе «Аксель» уже отклонён
 
     def feed(self, chunk: bytes) -> bool:
         """Отдать чанк. True — слово активации услышано (детектор сброшен)."""
-        if self._rec.AcceptWaveform(chunk):
+        self._utt.append(chunk)
+        if len(self._utt) > self._max:
+            del self._utt[0]
+        ended = self._rec.AcceptWaveform(chunk)
+        if ended:
             text = json.loads(self._rec.Result()).get("text", "")
         else:
             # смотрим и частичный результат: так реакция быстрее,
             # не нужно ждать паузы после слова
             text = json.loads(self._rec.PartialResult()).get("partial", "")
-        match = starts_with_wake_word if self.require_start else contains_wake_word
-        if text and match(text, self.words):
+        hit = False
+        if text and not self._rejected:
+            match = starts_with_wake_word if self.require_start else contains_wake_word
+            hit = match(text, self.words)
+            if hit and self.require_start and self.verifier is not None:
+                try:
+                    hit = self.verifier(list(self._utt))
+                except Exception:
+                    log.exception("проверка начала фразы не удалась")
+                if not hit:
+                    log.debug("«%s» не в начале фразы — пропускаю", text)
+                    self._rejected = True
+        if ended:
+            self._utt.clear()
+            self._rejected = False
+        if hit:
             log.debug("wake word: %r", text)
             self.reset()
             return True
@@ -163,6 +190,42 @@ class WakeWordDetector:
 
     def reset(self) -> None:
         self._rec.Reset()
+        self._utt.clear()
+        self._rejected = False
+
+
+def make_start_verifier(model, sample_rate: int, words: Iterable[str],
+                        recognizer_factory: Optional[Callable] = None
+                        ) -> Callable[[list[bytes]], bool]:
+    """Проверка полной моделью: в фразе, где прозвучал «Аксель», он первое слово.
+    Пауза перед «Аксель» делит звук на отдельные фразы, поэтому
+    «Привет. … Аксель, открой» проходит, а «сделай, чтобы аксель…» — нет."""
+    stems = {normalize(w)[:5] for w in words}
+
+    def is_wake(token: str) -> bool:
+        return token[:5] in stems
+
+    def factory(m, sr):
+        if recognizer_factory is not None:
+            return recognizer_factory(m, sr)
+        from vosk import KaldiRecognizer
+        return KaldiRecognizer(m, sr)
+
+    def verify(chunks: list[bytes]) -> bool:
+        rec = factory(model, sample_rate)
+        segments = []
+        for c in chunks:
+            if rec.AcceptWaveform(c):
+                segments.append(json.loads(rec.Result()).get("text", ""))
+        segments.append(json.loads(rec.FinalResult()).get("text", ""))
+        for seg in reversed(segments):
+            tokens = normalize(seg).split()
+            if any(is_wake(t) for t in tokens):
+                return is_wake(tokens[0])
+        # полная модель «Аксель» не расслышала — доверяем детектору
+        return True
+
+    return verify
 
 
 class MultiDetector:

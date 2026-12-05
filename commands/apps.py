@@ -165,31 +165,37 @@ def _title(app: dict, lang: str) -> str:
     return app.get("title_en", app["title"]) if lang == "en" else app["title"]
 
 
-def _pick(text: str, alt_text: str | None) -> dict | None:
-    """Ищем программу в основной фразе, а если нет — в фразе второй модели."""
+def _pick(text: str, alt_texts: list[str] | None) -> dict | None:
+    """Ищем программу в основной фразе, потом по очереди в текстах других моделей."""
     apps = load_apps()
-    app = find_app(text, apps)
-    if app is None and alt_text:
-        app = find_app(alt_text, apps)
-    return app
+    for candidate in [text, *(alt_texts or [])]:
+        if candidate:
+            app = find_app(candidate, apps)
+            if app is not None:
+                return app
+    return None
 
 
-def open_app(text: str, lang: str = "ru", alt_text: str | None = None) -> str:
-    app = _pick(text, alt_text)
+def open_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
+    app = _pick(text, alt_texts)
     if app is None:
+        # Программы с таким именем нет, а сайт есть — открываем сайт.
+        from commands import web
+        if web.pick_site(text, alt_texts):
+            return web.open_site(text, lang, alt_texts)
         return say("unknown_app", lang)
     if _launch(app):
         return say("open_app", lang, title=_title(app, lang))
     return say("app_not_found", lang, title=_title(app, lang))
 
 
-def close_app(text: str, lang: str = "ru", alt_text: str | None = None) -> str:
+def close_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
     """Мягкое закрытие: программа получает обычный запрос «закройся».
 
     Telegram, Discord и Steam на такой запрос часто прячутся в трей,
     а не выходят. Принудительно не завершаем (так решила Nita).
     """
-    app = _pick(text, alt_text)
+    app = _pick(text, alt_texts)
     if app is None:
         return say("unknown_app", lang)
     process = app["process"]

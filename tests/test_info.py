@@ -4,7 +4,10 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from commands.info import DATE_PREFIXES, TIME_PREFIXES, current_date, current_time, plural  # noqa: E402
+from commands.info import (  # noqa: E402
+    DATE_PREFIXES, DATE_PREFIXES_EN, TIME_PREFIXES, TIME_PREFIXES_EN,
+    current_date, current_time, date_reply, plural, time_reply,
+)
 
 
 def test_plural():
@@ -37,3 +40,16 @@ def test_time_en():
 
 def test_date_en():
     assert current_date(datetime(2026, 12, 5), lang="en").endswith("Saturday, December 5, 2026")
+
+
+def test_speech_has_words_not_digits():
+    text, speech = time_reply(datetime(2026, 12, 5, 20, 13))
+    assert strip(text, TIME_PREFIXES) == "20 часов 13 минут"
+    assert strip(speech, TIME_PREFIXES) == "двадцать часов тринадцать минут"
+    text, speech = date_reply(datetime(2026, 12, 5))
+    assert strip(speech, DATE_PREFIXES) == "суббота, пятое декабря две тысячи двадцать шестого года"
+    _, speech = time_reply(datetime(2026, 12, 5, 20, 13), "en")
+    assert strip(speech, TIME_PREFIXES_EN) == "eight thirteen p.m."
+    _, speech = date_reply(datetime(2026, 12, 5), "en")
+    assert strip(speech, DATE_PREFIXES_EN) == "Saturday, December fifth, twenty twenty-six"
+    assert not any(ch.isdigit() for ch in speech)

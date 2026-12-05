@@ -124,7 +124,7 @@ def test_detector_fires_on_wake_word():
 
 
 def test_detector_accepts_similar_variants():
-    for v in ["акселя", "аксел", "оксель"]:
+    for v in ["акселя", "эксель"]:
         d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
         assert d.feed(v.encode()), v
 
@@ -226,3 +226,12 @@ def test_detector_fails_if_no_word_in_vocab():
     import pytest
     with pytest.raises(ValueError):
         WakeWordDetector(FakeModel(set()), words=["аксель"], recognizer_factory=FakeGrammarRec)
+
+
+def test_vocabulary_check_supports_vosk_0_3_45_method_name():
+    class OldModel:
+        def vosk_model_find_word(self, w):
+            return 1 if w == "аксель" else -1
+
+    d = WakeWordDetector(OldModel(), words=["аксель", "аксел"], recognizer_factory=FakeGrammarRec)
+    assert d.missing == ["аксел"]

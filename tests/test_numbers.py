@@ -15,7 +15,6 @@ def impl(request, monkeypatch):
 
 @pytest.mark.parametrize("text, expected", [
     ("Сейчас 20 часов 13 минут", "Сейчас двадцать часов тринадцать минут"),
-    ("5 декабря 2026 года", "пять декабря две тысячи двадцать шесть года"),
     ("21 градус", "двадцать один градус"),
     ("минус -7", "минус минус семь"),
     ("1000000", "один миллион"),
@@ -35,9 +34,45 @@ def test_en(impl):
     assert numbers_to_words("21", "en") == "twenty-one"
 
 
-def test_time_and_date_groups(impl):
-    assert numbers_to_words("20:13") == "двадцать тринадцать"
+def test_time(impl):
+    assert numbers_to_words("Сейчас 20:13") == "Сейчас двадцать часов тринадцать минут"
+    assert numbers_to_words("21:01") == "двадцать один час одна минута"
+    assert numbers_to_words("8:00") == "восемь часов ровно"
+    assert numbers_to_words("It is 8:05", "en") == "It is eight oh five"
+    assert numbers_to_words("9:00", "en") == "nine o'clock"
+
+
+def test_date_groups_read_by_parts(impl):
     assert numbers_to_words("05.12.2026") == "пять двенадцать две тысячи двадцать шесть"
+
+
+def test_feminine_nouns(impl):
+    assert numbers_to_words("1 минута и 22 секунды") == "одна минута и двадцать две секунды"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Сегодня 5 декабря 2026 года", "Сегодня пятое декабря две тысячи двадцать шестого года"),
+    ("до 5 декабря", "до пятого декабря"),
+    ("к 31 декабря", "к тридцать первому декабря"),
+    ("в 2026 году", "в две тысячи двадцать шестом году"),
+    ("2026 год", "две тысячи двадцать шестой год"),
+])
+def test_ru_dates_ordinal(text, expected):
+    if numbers._num2words is None:
+        pytest.skip("порядковые числительные только с num2words")
+    assert numbers_to_words(text) == expected
+
+
+def test_en_date():
+    if numbers._num2words is None:
+        pytest.skip("нужен num2words")
+    assert numbers_to_words("December 5, 2026", "en") == "December fifth, twenty twenty-six"
+
+
+def test_dates_without_num2words_still_no_digits(monkeypatch):
+    monkeypatch.setattr(numbers, "_num2words", None)
+    out = numbers_to_words("Сегодня 5 декабря 2026 года")
+    assert not any(c.isdigit() for c in out) and "декабря" in out
 
 
 def test_decimal(impl):

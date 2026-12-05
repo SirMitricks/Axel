@@ -231,8 +231,9 @@ class FakeSileroModel:
         self.name = name
         self.calls = []
 
-    def apply_tts(self, text, speaker, sample_rate):
+    def apply_tts(self, text, speaker, sample_rate, **options):
         self.calls.append((text, speaker, sample_rate))
+        self.options = options
         return [0.5, -0.5]
 
 
@@ -351,3 +352,31 @@ def test_silero_reads_numbers_as_words(tmp_path):
     eng.say("It is 3 pm", lang="en")
     assert eng._models["ru"].calls[0][0] == "Сейчас двадцать часов тринадцать минут"
     assert eng._models["en"].calls[0][0] == "It is three pm"
+
+
+def test_silero_ru_accent_options(tmp_path):
+    from core.speaker import RU_OPTIONS
+
+    eng = make_silero(tmp_path, [], [])
+    eng.say("замок")
+    eng.say("lock", lang="en")
+    assert eng._models["ru"].options == RU_OPTIONS
+    assert eng._models["en"].options == {}
+
+
+def test_silero_drops_unsupported_options(tmp_path):
+    from core.speaker import SileroEngine
+
+    calls = []
+
+    class Old:
+        def apply_tts(self, text, speaker, sample_rate):
+            calls.append(text)
+            return [0.0]
+
+    eng = SileroEngine(languages={"ru": {"model": "m", "speaker": "aidar"}}, model_dir=tmp_path,
+                       threads=0, loader=lambda p, u: Old(), player=lambda a, sr: None)
+    eng.say("раз")
+    eng.say("два")
+    assert calls == ["раз", "два"]
+    assert eng._options["ru"] == {}

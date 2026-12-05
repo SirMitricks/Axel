@@ -217,6 +217,10 @@ class SapiEngine:
 # Silero
 # --------------------------------------------------------------------------
 
+# автоударения и буква «ё», в том числе в омографах (зАмок/замОк, всё/все);
+# без них русские слова звучат с неправильными ударениями
+RU_OPTIONS = {"put_accent": True, "put_yo": True, "put_stress_homo": True, "put_yo_homo": True}
+
 SILERO_URL = "https://models.silero.ai/models/tts/{lang}/{model}.pt"
 
 SILERO_DEFAULTS: dict[str, Any] = {
@@ -279,6 +283,7 @@ class SileroEngine:
         self._loader = loader or _silero_load
         self._player = player or _sounddevice_play
         self._models: dict[str, Any] = {}
+        self._options: dict[str, dict] = {}
         self._lock = threading.Lock()
 
     def supports(self, lang: str) -> bool:
@@ -313,11 +318,20 @@ class SileroEngine:
         Цифры заменяются словами: Silero их не произносит."""
         text = numbers_to_words(text, lang)
         model = self._model(lang)
-        audio = model.apply_tts(
-            text=text,
-            speaker=self.languages[lang]["speaker"],
-            sample_rate=self.sample_rate,
-        )
+        spec = self.languages[lang]
+        if lang not in self._options:
+            self._options[lang] = {**(RU_OPTIONS if lang == "ru" else {}), **(spec.get("options") or {})}
+        options = self._options[lang]
+        kwargs = dict(text=text, speaker=spec["speaker"], sample_rate=self.sample_rate)
+        try:
+            audio = model.apply_tts(**kwargs, **options)
+        except TypeError as e:
+            if not options:
+                raise
+            # модель не знает этих параметров — больше их не передаём
+            log.warning("Silero %s: параметры %s не поддерживаются (%s)", lang, sorted(options), e)
+            self._options[lang] = {}
+            audio = model.apply_tts(**kwargs)
         if self.volume != 1.0:
             audio = audio * self.volume
         return audio

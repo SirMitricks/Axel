@@ -141,18 +141,128 @@ def _builtin(sign: str, whole: str, frac: str | None, lang: str) -> str:
 # Публичное
 # --------------------------------------------------------------------------
 
-def number_to_words(sign: str, whole: str, frac: str | None, lang: str = "ru") -> str:
+def number_to_words(sign: str, whole: str, frac: str | None, lang: str = "ru",
+                    gender: str = "m") -> str:
+    """Количественное числительное. gender: "m", "f" или "n" (только ru)."""
     if _num2words is not None:
         try:
             value = float(f"{sign}{whole}.{frac}") if frac else int(f"{sign}{whole}")
-            return _num2words(value, lang="en" if lang == "en" else "ru")
+            if lang == "en":
+                return _num2words(value, lang="en")
+            return _num2words(value, lang="ru", gender=gender)
         except Exception as e:  # num2words не справился — встроенный вариант
             log.debug("num2words: %s", e)
-    return _builtin(sign, whole, frac, lang)
+    text = _builtin(sign, whole, frac, lang)
+    if lang != "en" and gender == "f" and not frac:
+        # встроенный вариант: «один/два» в конце → «одна/две»
+        text = re.sub(r"\bодин$", "одна", re.sub(r"\bдва$", "две", text))
+    return text
+
+
+def ordinal(n: int, lang: str = "ru", case: str = "nominative", gender: str = "m") -> str:
+    """Порядковое числительное: ordinal(5, case="genitive") → «пятого».
+    Без num2words возвращает количественное."""
+    if _num2words is not None:
+        try:
+            if lang == "en":
+                return _num2words(n, lang="en", to="ordinal")
+            return _num2words(n, lang="ru", to="ordinal", case=case, gender=gender)
+        except Exception as e:
+            log.debug("num2words ordinal: %s", e)
+    return _builtin("", str(n), None, lang)
+
+
+def _year_en(n: int) -> str:
+    if _num2words is not None:
+        try:
+            return _num2words(n, lang="en", to="year")
+        except Exception as e:
+            log.debug("num2words year: %s", e)
+    return _en_int(n)
+
+
+def plural_ru(n: int, one: str, few: str, many: str) -> str:
+    return _ru_plural(abs(n), (one, few, many))
+
+
+RU_MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+             "августа", "сентября", "октября", "ноября", "декабря")
+EN_MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+             "August", "September", "October", "November", "December")
+
+# после этих предлогов дата в родительном падеже: «до пятого декабря»
+_RU_GENITIVE_PREPS = {"до", "с", "со", "от", "после", "около", "для", "из", "без", "у"}
+_RU_DATIVE_PREPS = {"к", "ко"}
+
+_RU_DATE = re.compile(
+    r"(?:(?P<prep>\b\w+)\s+)?(?<!\w)(?P<day>\d{1,2})\s+(?P<month>" + "|".join(RU_MONTHS) + r")\b"
+    r"(?:\s+(?P<year>\d{3,4})(?:\s*(?:года|г\.)))?",
+    re.IGNORECASE)
+_RU_YEAR = re.compile(r"(?<!\w)(?P<year>\d{3,4})\s+(?P<word>год|года|году|годом)\b", re.IGNORECASE)
+_TIME = re.compile(r"(?<![\w:])(?P<h>\d{1,2}):(?P<m>\d{2})(?![\w:])")
+# числа перед словами женского рода: «1 минута», «2 секунды»
+_RU_FEMININE = re.compile(
+    r"(?<![\w.,])(\d+)(?=\s+(?:минут|секунд|недел|тысяч|вкладк|песн|папк|программ|строк)\w*)",
+    re.IGNORECASE)
+_EN_DATE = re.compile(
+    r"\b(?P<month>" + "|".join(EN_MONTHS) + r")\s+(?P<day>\d{1,2})\b(?:,?\s+(?P<year>\d{4})\b)?")
+
+_YEAR_CASE = {"год": "nominative", "года": "genitive", "году": "prepositional", "годом": "instrumental"}
+
+
+def _ru_date(m: re.Match) -> str:
+    prep = m.group("prep")
+    p = (prep or "").lower()
+    case = "genitive" if p in _RU_GENITIVE_PREPS else "dative" if p in _RU_DATIVE_PREPS else "nominative"
+    out = f"{ordinal(int(m.group('day')), 'ru', case, 'n')} {m.group('month')}"
+    if m.group("year"):
+        out += f" {ordinal(int(m.group('year')), 'ru', 'genitive')} года"
+    return f"{prep} {out}" if prep else out
+
+
+def _ru_year(m: re.Match) -> str:
+    word = m.group("word")
+    return f"{ordinal(int(m.group('year')), 'ru', _YEAR_CASE[word.lower()])} {word}"
+
+
+def _time(m: re.Match, lang: str) -> str:
+    h, mm = int(m.group("h")), int(m.group("m"))
+    if h > 23 or mm > 59:
+        return m.group(0)
+    if lang == "en":
+        hours = number_to_words("", str(h), None, "en")
+        if mm == 0:
+            return f"{hours} o'clock"
+        minutes = number_to_words("", str(mm), None, "en")
+        return f"{hours} {'oh ' if mm < 10 else ''}{minutes}"
+    out = f"{number_to_words('', str(h), None)} {plural_ru(h, 'час', 'часа', 'часов')}"
+    if mm == 0:
+        return out + " ровно"
+    return out + f" {number_to_words('', str(mm), None, gender='f')} {plural_ru(mm, 'минута', 'минуты', 'минут')}"
+
+
+def _en_date(m: re.Match) -> str:
+    out = f"{m.group('month')} {ordinal(int(m.group('day')), 'en')}"
+    if m.group("year"):
+        out += f", {_year_en(int(m.group('year')))}"
+    return out
 
 
 def numbers_to_words(text: str, lang: str = "ru") -> str:
-    """Заменить все числа в тексте словами (количественные числительные)."""
+    """Заменить все числа в тексте словами.
+
+    Сначала распознаются шаблоны с правильной формой: время «20:13»,
+    даты «5 декабря 2026 года» / «December 5, 2026», годы «в 2026 году»,
+    числа перед словами женского рода («1 минута»). Остальные числа
+    становятся количественными числительными.
+    """
+    text = _TIME.sub(lambda m: _time(m, lang), text)
+    if lang == "en":
+        text = _EN_DATE.sub(_en_date, text)
+    else:
+        text = _RU_DATE.sub(_ru_date, text)
+        text = _RU_YEAR.sub(_ru_year, text)
+        text = _RU_FEMININE.sub(lambda m: number_to_words("", m.group(1), None, gender="f"), text)
     text = _GROUP.sub(
         lambda m: " ".join(number_to_words("", d, None, lang) for d in _DIGITS.findall(m.group(0))),
         text)

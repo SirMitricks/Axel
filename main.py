@@ -34,6 +34,8 @@ def is_stop_command(text: str) -> bool:
     words = text.lower().split()
     if STOP_WORDS & set(words):
         return True
+    if " ".join(words) in {"пока", "пока пока", "до свидания", "всё пока", "все пока"}:
+        return True
     return len(words) == 1 and words[0].startswith("сто")
 
 
@@ -77,7 +79,7 @@ def run_echo(cfg: dict) -> int:
             speaker.say(f"Вы сказали: {text}")
 
 
-EN_STOP_WORDS = {"stop", "exit", "quit", "goodbye"}
+EN_STOP_WORDS = {"stop", "exit", "quit", "goodbye", "bye"}
 EN_MODEL_DEFAULT = "models/vosk-model-small-en-us-0.15"
 
 

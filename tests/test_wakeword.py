@@ -426,6 +426,9 @@ class FullFake:
     def FinalResult(self):
         return self.Result()
 
+    def Reset(self):
+        self.buf = []
+
 
 class NoUnkGrammar(FakeGrammarRec):
     """Как настоящий Vosk: посторонние слова просто выбрасываются."""

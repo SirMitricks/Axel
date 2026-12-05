@@ -211,8 +211,15 @@ def make_start_verifier(model, sample_rate: int, words: Iterable[str],
         from vosk import KaldiRecognizer
         return KaldiRecognizer(m, sr)
 
+    holder: dict = {}
+
     def verify(chunks: list[bytes]) -> bool:
-        rec = factory(model, sample_rate)
+        # один распознаватель на всё время: создание KaldiRecognizer дорогое
+        rec = holder.get("rec")
+        if rec is None:
+            rec = holder["rec"] = factory(model, sample_rate)
+        else:
+            rec.Reset()
         segments = []
         for c in chunks:
             if rec.AcceptWaveform(c):

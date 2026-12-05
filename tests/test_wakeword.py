@@ -293,3 +293,10 @@ def test_unk_tokens_removed_from_alternatives():
         words("аксель", "запусти", "с", "тем", None), extra={"names": NamesFake()})
     loop.run()
     assert commands == [("запусти с тем", {"names": "steam"})]
+
+
+def test_custom_ask_phrase_source():
+    loop, commands, speaker, *_ = make_loop(words("аксель", *([None] * 12), "да", None))
+    loop._ask_phrase = lambda: "Чем помочь?"
+    loop.run()
+    assert speaker.said == ["Чем помочь?"] and commands == ["да"]

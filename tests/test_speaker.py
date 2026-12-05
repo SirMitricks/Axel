@@ -14,8 +14,8 @@ class FakeEngine:
     def __init__(self, log, fail=False):
         self.log, self.fail = log, fail
 
-    def say(self, text):
-        self.log.append(("say", text))
+    def say(self, text, lang="ru"):
+        self.log.append(("say", text) if lang == "ru" else ("say", text, lang))
         if self.fail:
             raise RuntimeError("boom")
 
@@ -190,3 +190,155 @@ def test_sapi_engine_without_onecore(monkeypatch):
     eng = SapiEngine(voice="Pavel")  # Павла нет — берётся первый русский
     eng.say("привет")
     assert FakeSpVoice.instances[0].Voice.GetDescription().startswith("Microsoft Irina Desktop")
+
+
+# --- языки ------------------------------------------------------------------
+
+def test_pick_voice_english():
+    assert pick_voice([IRINA, ZIRA], lang="en") is ZIRA
+
+
+def test_speaker_passes_lang():
+    log = []
+    Speaker(engine=FakeEngine(log), tail_pause=0).say("Hello", lang="en")
+    assert log == [("say", "Hello", "en")]
+
+
+def test_sapi_engine_switches_voice_by_lang(monkeypatch):
+    from core.speaker import SapiEngine
+
+    FakeSpVoice.instances = []
+    _fake_comtypes(monkeypatch)
+    eng = SapiEngine(voice="Pavel")
+    sp_voices = []
+
+    eng.say("привет")
+    sp = FakeSpVoice.instances[0]
+    sp_voices.append(sp.Voice.GetDescription())
+    eng.say("hello", lang="en")
+    sp_voices.append(sp.Voice.GetDescription())
+    eng.say("пока")
+    sp_voices.append(sp.Voice.GetDescription())
+    assert sp_voices == ["Microsoft Pavel - Russian (Russia)",
+                         "Microsoft Zira Desktop - English",
+                         "Microsoft Pavel - Russian (Russia)"]
+
+
+# --- Silero -------------------------------------------------------------------
+
+class FakeSileroModel:
+    def __init__(self, name):
+        self.name = name
+        self.calls = []
+
+    def apply_tts(self, text, speaker, sample_rate):
+        self.calls.append((text, speaker, sample_rate))
+        return [0.5, -0.5]
+
+
+class FakeAudio(list):
+    def __mul__(self, k):
+        return FakeAudio(x * k for x in self)
+
+
+def make_silero(tmp_path, played, loaded, **kw):
+    from core.speaker import SileroEngine
+
+    def loader(path, url):
+        loaded.append((path, url))
+        return FakeSileroModel(path.stem)
+
+    return SileroEngine(
+        languages={"ru": {"model": "v5_5_ru", "speaker": "aidar"},
+                   "en": {"model": "v3_en", "speaker": "en_0"}},
+        model_dir=tmp_path, sample_rate=24000, threads=0,
+        loader=loader, player=lambda audio, sr: played.append((audio, sr)), **kw)
+
+
+def test_silero_load_and_say(tmp_path):
+    played, loaded = [], []
+    eng = make_silero(tmp_path, played, loaded)
+    eng.load()
+    assert [p.name for p, _ in loaded] == ["v5_5_ru.pt", "v3_en.pt"]
+    assert loaded[0][1] == "https://models.silero.ai/models/tts/ru/v5_5_ru.pt"
+    assert loaded[1][1] == "https://models.silero.ai/models/tts/en/v3_en.pt"
+    eng.say("привет")
+    eng.say("hello", lang="en")
+    assert played == [([0.5, -0.5], 24000), ([0.5, -0.5], 24000)]
+    assert eng._models["ru"].calls == [("привет", "aidar", 24000)]
+    assert eng._models["en"].calls == [("hello", "en_0", 24000)]
+    eng.load()
+    assert len(loaded) == 2  # модели не грузятся повторно
+
+
+def test_silero_volume(tmp_path):
+    played = []
+    from core.speaker import SileroEngine
+
+    class M:
+        def apply_tts(self, text, speaker, sample_rate):
+            return FakeAudio([1.0, -1.0])
+
+    eng = SileroEngine(languages={"ru": {"model": "m", "speaker": "aidar"}}, model_dir=tmp_path,
+                       threads=0, volume=0.5, loader=lambda p, u: M(),
+                       player=lambda a, sr: played.append(a))
+    eng.say("x")
+    assert played == [[0.5, -0.5]]
+
+
+def test_silero_unknown_lang_raises(tmp_path):
+    eng = make_silero(tmp_path, [], [])
+    with pytest.raises(ValueError):
+        eng.say("hola", lang="es")
+
+
+def test_fallback_engine(tmp_path):
+    from core.speaker import FallbackEngine
+
+    log = []
+
+    class Broken:
+        def supports(self, lang):
+            return lang == "ru"
+
+        def say(self, text, lang="ru"):
+            raise RuntimeError("нет звука")
+
+    eng = FallbackEngine(Broken(), FakeEngine(log))
+    eng.say("привет")
+    eng.say("hello", lang="en")
+    assert log == [("say", "привет"), ("say", "hello", "en")]
+
+
+def test_engine_from_config_sapi(monkeypatch):
+    from core import speaker
+
+    monkeypatch.setattr(speaker.sys, "platform", "win32")
+    eng = speaker.engine_from_config({"engine": "sapi", "voice": "Pavel", "voice_en": "Zira"})
+    assert isinstance(eng, speaker.SapiEngine)
+    assert eng.wanted == {"ru": "Pavel", "en": "Zira"}
+
+
+def test_engine_from_config_silero_without_torch_falls_back(monkeypatch, tmp_path):
+    import sys
+
+    from core import speaker
+
+    monkeypatch.setattr(speaker.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "torch", None)  # import torch → ImportError
+    eng = speaker.engine_from_config({"engine": "silero", "voice": "Pavel"}, root=tmp_path)
+    assert isinstance(eng, speaker.SapiEngine)
+
+
+def test_engine_from_config_silero_ok(monkeypatch, tmp_path):
+    from core import speaker
+
+    loaded = []
+    monkeypatch.setattr(speaker.sys, "platform", "win32")
+    monkeypatch.setattr(speaker, "_silero_load", lambda p, u: loaded.append(p) or FakeSileroModel(p.stem))
+    monkeypatch.setattr(speaker, "_sounddevice_play", lambda a, sr: None)
+    eng = speaker.engine_from_config(
+        {"engine": "silero", "silero": {"threads": 0, "model_dir": "models/silero"}}, root=tmp_path)
+    assert isinstance(eng, speaker.FallbackEngine)
+    assert isinstance(eng.primary, speaker.SileroEngine)
+    assert loaded[0] == tmp_path / "models" / "silero" / "v5_5_ru.pt"

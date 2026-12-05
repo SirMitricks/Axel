@@ -1,7 +1,7 @@
 # Этап 1. Распознавание речи и голосовой ответ
 
 Axel слушает микрофон, распознаёт русскую фразу офлайн через Vosk и отвечает
-голосом Windows (SAPI напрямую; на других системах pyttsx3).
+голосом: нейросетевым Silero или, если он не установлен, голосом Windows (SAPI).
 
 ## Установка (Windows, PowerShell, из папки проекта)
 
@@ -16,6 +16,21 @@ python scripts/download_model.py      # малая русская модель, 
 
 Если PowerShell не даёт запустить `Activate.ps1`, выполните один раз:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+### Голос Silero (по умолчанию в config.json)
+
+```powershell
+pip install -r requirements-silero.txt   # torch под процессор, ~200 МБ
+python main.py --say "Привет, я Аксель"  # первый запуск скачает модель в models/silero/
+python main.py --say "Hello, I am Axel" --lang en
+python scripts/silero_voices.py          # прослушать русские голоса aidar и eugene
+python scripts/silero_voices.py --lang en --range 0 20   # английские en_0 … en_19
+```
+
+Если torch не установлен или модель не загрузилась, Axel пишет
+предупреждение и говорит голосом Windows (`tts.voice`, сейчас Pavel).
+Модели Silero распространяются по лицензии CC BY-NC 4.0: для личного
+использования подходят, для коммерческого нет.
 
 ## Проверка по шагам
 
@@ -39,6 +54,12 @@ python -m pytest               # тесты (в том числе проверк
 | `audio.blocksize` | размер чанка в сэмплах, 4000 = 0,25 с |
 | `vosk.model_path` | папка модели; относительный путь считается от папки проекта |
 | `tts.voice` | часть названия голоса, сейчас `"Pavel"` (мужской); `null` — первый русский голос. Голоса OneCore тоже ищутся, список: `python main.py --voices` |
+| `tts.engine` | `"silero"` — нейросетевой голос (нужен torch), `"sapi"` — голоса Windows |
+| `tts.voice_en` | голос Windows для английских фраз, например `"Zira"` |
+| `tts.silero.languages.ru` | модель и голос Silero для русского: `v5_5_ru`, `aidar` (мужской; ещё есть `eugene`) |
+| `tts.silero.languages.en` | для английского: `v3_en`, голос `en_0` … `en_117` (подобрать через `scripts/silero_voices.py`) |
+| `tts.silero.sample_rate` | 48000, 24000 или 8000; меньше — быстрее, но глуше |
+| `tts.silero.threads` | сколько ядер процессора отдавать синтезу |
 | `tts.rate` | скорость речи, слов в минуту (по умолчанию 180) |
 | `tts.volume` | громкость от 0.0 до 1.0 |
 
@@ -50,9 +71,11 @@ python -m pytest               # тесты (в том числе проверк
 - `core/recognizer.py`: `load_model(path)` загружает модель один раз;
   `Recognizer.recognize_once(chunks, timeout=None, max_seconds=15)` возвращает
   одну фразу. Для потоковой работы есть `accept()`, `partial()`, `final()`, `reset()`.
-- `core/speaker.py`: `Speaker.say(text)` говорит фразу и на это время
-  ставит `Listener` на паузу. На Windows используется `SapiEngine`
-  (pyttsx3 там после первой фразы мог молчать).
+- `core/speaker.py`: `Speaker.from_config(cfg["tts"], listener)` собирает движок по
+  конфигу; `Speaker.say(text, lang="ru")` говорит фразу и на это время ставит
+  `Listener` на паузу. Движки: `SileroEngine`, `SapiEngine` (Windows, в том числе
+  голоса OneCore), `Pyttsx3Engine` (другие системы); `FallbackEngine` переключает
+  на запасной, если основной не сработал.
 
 ## Известные ограничения
 

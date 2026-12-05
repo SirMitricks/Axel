@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from commands import apps, info, web
+from commands import apps, files, folders, info, web
 from commands.phrases import say
 
 # Совпадает со списком из core/wakeword.py (этап 2) + английский вариант.
@@ -100,8 +100,17 @@ CLOSE_EN = ("close", "quit", "exit", "kill")
 
 INTENTS: dict[str, list[Intent]] = {
     "ru": [
+        Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
         Intent("close_app", [(v,) for v in CLOSE_RU], apps.close_app),
         Intent("open_site", [("сайт",)], web.open_site),
+        Intent("open_last_file", [(v, w) for v in OPEN_RU for w in ("его", "ее", "её", "этот", "последн")],
+               folders.open_last_file),
+        # Папки — только с «открой»: «включи музыку» оставляем будущему плееру.
+        Intent("open_folder", [("откр", w) for w in
+                               ("загрузк", "документы", "рабоч", "папк", "изображени",
+                                "картинк", "музык", "видео")], folders.open_folder),
+        Intent("open_drive", [(v, "диск") for v in ("открой", "открыть", "открою")],
+               folders.open_folder, exact=True),
         Intent("open_browser", [(v, "браузер") for v in OPEN_RU] + [("браузер",)], _browser),
         Intent("time", [("котор", "час"), ("сколько", "врем"), ("врем",)], _time),
         Intent("date", [("како", "числ"), ("како", "сегодня", "ден"), ("дат",), ("числ",)], _date),
@@ -109,8 +118,14 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("greeting", [("привет",), ("здравств",), ("добрый",), ("доброе",)], _greeting),
     ],
     "en": [
+        Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file),
         Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app),
         Intent("open_site", [("site",), ("website",)], web.open_site),
+        Intent("open_last_file", [(v, w) for v in OPEN_EN for w in ("it", "last")],
+               folders.open_last_file, exact=True),
+        Intent("open_folder", [(v, w) for v in OPEN_EN for w in
+                               ("downloads", "documents", "desktop", "drive", "folder",
+                                "pictures", "music", "videos")], folders.open_folder, exact=True),
         Intent("open_browser", [(v, "browser") for v in OPEN_EN] + [("browser",)], _browser),
         Intent("time", [("what", "time"), ("time",)], _time),
         Intent("date", [("what", "day"), ("what", "date"), ("date",), ("today",)], _date),

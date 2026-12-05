@@ -86,7 +86,9 @@ def find_site(text: str) -> dict | None:
         match = difflib.get_close_matches(piece, by_name, n=1, cutoff=0.75)
         if match:
             return by_name[match[0]]
-    return None
+    from commands.apps import sound_match
+    hit = sound_match(words, by_name)
+    return by_name[hit] if hit else None
 
 
 def pick_site(text: str, alt_texts: list[str] | None = None) -> dict | None:

@@ -380,3 +380,25 @@ def test_silero_drops_unsupported_options(tmp_path):
     eng.say("два")
     assert calls == ["раз", "два"]
     assert eng._options["ru"] == {}
+
+
+def test_strip_stress_marks():
+    from core.speaker import strip_stress_marks
+
+    assert strip_stress_marks("Открываю з+амок, а не зам+ок") == "Открываю замок, а не замок"
+    assert strip_stress_marks("2+2 и C++") == "2+2 и C++"
+
+
+def test_sapi_strips_stress_marks(monkeypatch):
+    from core.speaker import SapiEngine
+
+    FakeSpVoice.instances = []
+    _fake_comtypes(monkeypatch)
+    SapiEngine().say("зам+ок")
+    assert FakeSpVoice.instances[0].spoken == [("замок", 0)]
+
+
+def test_silero_keeps_stress_marks(tmp_path):
+    eng = make_silero(tmp_path, [], [])
+    eng.say("зам+ок")
+    assert eng._models["ru"].calls[0][0] == "зам+ок"

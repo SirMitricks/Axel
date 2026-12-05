@@ -23,6 +23,7 @@ from core.recognizer import ModelNotFoundError, Recognizer, load_model, recogniz
 from core.speaker import Speaker, default_engine
 from core.wakeword import check_vocabulary, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
+from commands import phrases
 
 STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
 
@@ -168,9 +169,10 @@ def run_assistant(cfg: dict) -> int:
         print(f"[{state.value}]")
 
     loop = WakeLoop(listener, detector, Recognizer(model, sr), speaker,
-                    on_command, config=wcfg, on_state=on_state, extra_recognizers=extra)
+                    on_command, config=wcfg, on_state=on_state, extra_recognizers=extra,
+                    ask_phrase=lambda: phrases.say("wake_followup", "ru"))
     with listener:
-        speak("Аксель на связи.")
+        speak(phrases.say("startup", "ru"))
         print("Скажите «Аксель» и команду. «Аксель, стоп» или Ctrl+C — выход.")
         loop.run()
     return 0

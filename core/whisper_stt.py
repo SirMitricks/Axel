@@ -277,6 +277,10 @@ class WhisperRecognizer(Recognizer):
         self._max_bytes = int(max_seconds * sample_rate * 2)
         self._buf = bytearray()
         self._loud = False
+        # skip_text(vosk_text) → True: облачный распознаватель не зовём.
+        # WakeLoop ставит сюда «фраза — одно слово «Аксель»», чтобы не тратить
+        # секунду на Google, когда после «Аксель» была пауза.
+        self.skip_text: Optional[Callable[[str], bool]] = None
 
     def _feed(self, chunk: bytes) -> None:
         self._buf += chunk
@@ -291,6 +295,8 @@ class WhisperRecognizer(Recognizer):
         self._loud = False
         if not loud:  # тишина или шум — Whisper не зовём
             return ""
+        if vosk_text and self.skip_text is not None and self.skip_text(vosk_text):
+            return vosk_text
         try:
             text = self.transcriber.transcribe(pcm, self.sample_rate)
         except Exception:

@@ -507,3 +507,57 @@ def test_music_pause_is_not_listening_pause():
     from core.wakeword import is_pause_command
     assert not is_pause_command("пауза")
     assert not is_pause_command("pause")
+
+
+# -- начало команды не теряется ---------------------------------------------
+
+class LaggyGrammarRec(FakeGrammarRec):
+    """Как настоящий Vosk: «аксель» появляется в частичном результате
+    с опозданием на чанк, когда начало команды уже прозвучало."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.seen = 0
+
+    def AcceptWaveform(self, data):
+        if data != SILENCE:
+            self.seen += 1
+        return super().AcceptWaveform(data)
+
+    def PartialResult(self):
+        return json.dumps({"partial": " ".join(self.buf[:max(0, len(self.buf) - 1)])})
+
+
+def test_command_start_not_lost_when_detector_is_late():
+    listener = FakeListener(words("аксель", "открой", "браузер", None))
+    detector = WakeWordDetector(None, recognizer_factory=LaggyGrammarRec)
+    commands = []
+    loop = WakeLoop(listener, detector, FakeRecognizer(), FakeSpeaker(),
+                    lambda t, alt: commands.append(t), beep=lambda f, ms: None,
+                    clock=TickClock())
+    loop.run()
+    assert commands == ["открой браузер"]
+
+
+def test_detector_keeps_phrase_audio_on_hit():
+    d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
+    assert d.feed("аксель".encode())
+    assert d.last_phrase == ["аксель".encode()]
+
+
+def test_strip_wake_word_variants_from_cloud_stt():
+    ws = ["аксель", "акселя", "эксель", "axel"]
+    assert strip_wake_word("Аксель, открой браузер", ws) == "открой браузер"
+    assert strip_wake_word("Axel open steam", ws) == "open steam"
+    assert strip_wake_word("Аксель", ws) == ""
+    assert strip_wake_word("excel open steam", ws) == "open steam"
+    assert strip_wake_word("открой excel", ws) == "открой excel"
+
+
+def test_cloud_stt_skipped_for_bare_wake_word():
+    rec = FakeRecognizer()
+    rec.skip_text = None
+    WakeLoop(FakeListener([]), WakeWordDetector(None, recognizer_factory=FakeGrammarRec),
+             rec, FakeSpeaker(), lambda t, a: None)
+    assert rec.skip_text("аксель") is True
+    assert rec.skip_text("аксель открой") is False

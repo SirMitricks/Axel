@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import queue
@@ -135,7 +136,7 @@ class WakeWordDetector:
         recognizer_factory: Callable[..., _KaldiLike] = _vosk_grammar_recognizer,
         require_start: bool = True,
         verifier: Optional[Callable[[list[bytes]], bool]] = None,
-        max_buffer_chunks: int = 24,
+        max_buffer_seconds: float = 6.0,
     ):
         """verifier(chunks) — проверка «Аксель в начале фразы» полной моделью:
         получает звук текущей фразы до срабатывания. Без него правило
@@ -152,14 +153,21 @@ class WakeWordDetector:
                                  + ", ".join(self.words))
         self._rec = recognizer_factory(model, sample_rate, self.words)
         self._utt: list[bytes] = []          # звук текущей фразы (с последней паузы)
-        self._max = max_buffer_chunks
+        self._max_bytes = int(max_buffer_seconds * sample_rate * 2)
+        self._utt_bytes = 0
         self._rejected = False                # в этой фразе «Аксель» уже отклонён
+        # звук фразы, в которой сработало слово: «Аксель» и всё, что успели
+        # сказать после него, пока детектор думал. WakeLoop отдаёт его
+        # распознавателю команд первым, чтобы начало команды не терялось.
+        self.last_phrase: list[bytes] = []
 
     def feed(self, chunk: bytes) -> bool:
         """Отдать чанк. True — слово активации услышано (детектор сброшен)."""
         self._utt.append(chunk)
-        if len(self._utt) > self._max:
-            del self._utt[0]
+        self._utt_bytes += len(chunk)
+        # предел в секундах звука, размер чанка может быть любым
+        while len(self._utt) > 1 and self._utt_bytes > self._max_bytes:
+            self._utt_bytes -= len(self._utt.pop(0))
         ended = self._rec.AcceptWaveform(chunk)
         if ended:
             text = json.loads(self._rec.Result()).get("text", "")
@@ -179,18 +187,21 @@ class WakeWordDetector:
                 if not hit:
                     log.debug("«%s» не в начале фразы — пропускаю", text)
                     self._rejected = True
-        if ended:
-            self._utt.clear()
-            self._rejected = False
         if hit:
             log.debug("wake word: %r", text)
+            self.last_phrase = list(self._utt)
             self.reset()
             return True
+        if ended:
+            self._utt.clear()
+            self._utt_bytes = 0
+            self._rejected = False
         return False
 
     def reset(self) -> None:
         self._rec.Reset()
         self._utt.clear()
+        self._utt_bytes = 0
         self._rejected = False
 
 
@@ -242,11 +253,14 @@ class MultiDetector:
     def __init__(self, detectors: list):
         self.detectors = list(detectors)
         self.words = [w for d in self.detectors for w in d.words]
+        self.last_phrase: list[bytes] = []
 
     def feed(self, chunk: bytes) -> bool:
         hit = False
         for d in self.detectors:
-            hit = d.feed(chunk) or hit
+            if d.feed(chunk) and not hit:
+                hit = True
+                self.last_phrase = list(getattr(d, "last_phrase", []))
         if hit:
             self.reset()
         return hit
@@ -355,6 +369,9 @@ class WakeLoop:
         self._stopped = False
         self._posted: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self.state = State.IDLE
+        if hasattr(recognizer, "skip_text"):
+            # фраза из одного «Аксель» (после него пауза) — в облако не шлём
+            recognizer.skip_text = lambda t: not strip_wake_word(t, self.detector.words)
 
     # -- публичное -------------------------------------------------------
 
@@ -371,10 +388,13 @@ class WakeLoop:
             if self._check_busy():
                 continue  # микрофон пишет другая программа — не слушаем вообще
             if self.detector.feed(chunk):
+                # звук с начала фразы: «Аксель» + то, что сказано сразу за ним
+                preroll = list(getattr(self.detector, "last_phrase", []) or [])
+                live = itertools.chain(preroll, chunks) if preroll else chunks
                 if self.paused:
-                    self._activate_paused(chunks)
+                    self._activate_paused(live)
                 else:
-                    self.activate(chunks, by_voice=True)
+                    self.activate(live, by_voice=True)
                 self._set_state(State.PAUSED if self.paused else State.IDLE)
 
     # -- пауза -----------------------------------------------------------
@@ -580,11 +600,22 @@ class WakeLoop:
         return strip_wake_word(self.recognizer.partial(), self.detector.words)
 
 
+# Как облачный распознаватель или английская модель может записать «Аксель»
+# в начале фразы (команда теперь распознаётся вместе со словом активации).
+WAKE_STEMS = ("аксел", "эксел", "акцел", "axel", "axle", "aksel", "excel", "accel", "axil")
+
+
+def _bare(token: str) -> str:
+    return token.strip(".,!?;:«»\"'()-—–…")
+
+
 def strip_wake_word(text: str, words: Iterable[str]) -> str:
-    """Убрать слово активации в начале фразы: «аксель открой браузер» → «открой браузер»."""
-    tokens = normalize(text).split()
+    """Убрать слово активации в начале фразы: «аксель открой браузер» → «открой браузер».
+    Понимает и «Аксель, открой…», «Axel open…» (запятые и регистр не важны)."""
+    tokens = [t for t in (_bare(t) for t in normalize(text).split()) if t]
     for w in sorted((normalize(x).split() for x in words), key=len, reverse=True):
         if w and tokens[: len(w)] == w:
-            tokens = tokens[len(w):]
-            break
+            return " ".join(tokens[len(w):])
+    if tokens and tokens[0].startswith(WAKE_STEMS):
+        tokens = tokens[1:]
     return " ".join(tokens)

@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from commands import apps, extras, fileops, files, folders, info, web
+from commands import apps, extras, fileops, files, folders, info, media, search, web
 from commands.phrases import say
 from core.context import CONTEXT
 
@@ -126,6 +126,18 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
                            ("переимен",), ("перемен",), ("удал",), ("=вдали",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
+        Intent("find_file", [("найди", "файл"), ("найди", "папк")], fileops.open_file),
+        # Поиск в интернете: «загугли …», «найди на ютубе …», «найди …» (без слова «файл»)
+        Intent("search", [("загугл",), ("погугл",), ("=гугли",), ("найди",), ("поищи",), ("=ищи",)],
+               search.web_search),
+        # Музыка, которая уже играет (медиаклавиши)
+        Intent("media_next", [("следующ",), ("переключ", "трек"), ("=дальше",), ("пропуст",)],
+               media.next_track),
+        Intent("media_prev", [("предыдущ",), ("прошл", "трек"), ("назад", "трек"), ("верни", "трек")],
+               media.prev_track),
+        Intent("media_pause", [("пауз",), ("останов", "музык"), ("останов", "трек"), ("выключ", "музык"),
+                               ("продолж", "музык"), ("продолж", "играть"), ("включ", "музык"),
+                               ("=играй",), ("сними", "пауз"), ("=продолжи",)], media.play_pause),
         Intent("timer_cancel", [("отмен", "таймер"), ("выключ", "таймер"), ("останов", "таймер")],
                extras.cancel_timer),
         Intent("timer_left", [("сколько", "остал"), ("скольк", "таймер")], extras.timer_left),
@@ -160,6 +172,10 @@ INTENTS: dict[str, list[Intent]] = {
                fileops.file_op, exact=True),
         Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file,
                exact=True),
+        Intent("media_next", [("next", "track"), ("next", "song"), ("skip",)], media.next_track, exact=True),
+        Intent("media_prev", [("previous",), ("last", "track"), ("last", "song")], media.prev_track, exact=True),
+        Intent("media_pause", [("pause",), ("resume",), ("play", "music"), ("stop", "music"), ("unpause",)],
+               media.play_pause, exact=True),
         Intent("timer_cancel", [("cancel", "timer"), ("stop", "timer")], extras.cancel_timer, exact=True),
         Intent("timer_left", [("how", "much", "left"), ("how", "long", "left"), ("time", "left")],
                extras.timer_left, exact=True),
@@ -170,6 +186,7 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("abilities", [("what", "can", "you", "do"), ("help",)], extras.abilities, exact=True),
         Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app, exact=True),
         Intent("open_site", [("site",), ("website",)], web.open_site, exact=True),
+        Intent("search", [("google",), ("search",), ("look", "up")], search.web_search, exact=True),
         Intent("open_last_file", [(v, w) for v in OPEN_EN for w in ("it", "last")],
                folders.open_last_file, exact=True),
         Intent("open_file", [("open", "file"), ("open", "dot"), ("find", "file")], fileops.open_file,

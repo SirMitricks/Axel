@@ -64,6 +64,13 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "error": ["Не получилось: {error}", "Что-то пошло не так: {error}",
                   "Команда не выполнилась: {error}", "Упс, ошибка: {error}",
                   "Не вышло, вот что случилось: {error}"],
+        "media_pause": ["Пауза", "Поставил на паузу", "Музыка на паузе", "Остановил"],
+        "media_play": ["Играю", "Продолжаю", "Включаю музыку", "Поехали дальше"],
+        "media_next": ["Следующий трек", "Переключаю дальше", "Дальше", "Включаю следующий"],
+        "media_prev": ["Предыдущий трек", "Возвращаю назад", "Назад", "Включаю предыдущий"],
+        "search_done": ["Ищу «{query}» в {engine}", "Открываю поиск: {query}", "Сейчас найдём «{query}»",
+                        "Вот что {engine} знает про «{query}»"],
+        "search_what": ["Что поискать?", "Скажи, что найти", "А что искать?", "Какой запрос?"],
         "error_short": ["Не получилось, что-то пошло не так", "Упс, не вышло. Подробности в окне",
                         "Команда не выполнилась, ошибку записал в лог", "Не смог это сделать, извини"],
         "file_created": ["Создал {what} «{name}». Папка: {where}", "Готово: {what} «{name}», лежит в папке {where}",
@@ -165,10 +172,11 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "random_number": ["Случайное число: {n}", "Пусть будет {n}", "Выпало {n}", "Держи: {n}"],
         "abilities": ["Я умею: говорить время и дату, открывать и закрывать программы, браузер и сайты, "
                       "создавать файлы, открывать папки, переносить, копировать, переименовывать и удалять файлы, "
-                      "ставить таймер, подбрасывать монетку и называть случайное число",
+                      "ставить таймер, управлять музыкой, искать в Гугле и на Ютубе, подбрасывать монетку и называть "
+                      "случайное число",
                       "Могу открыть программу или сайт, создать документ, перенести файл на флешку, "
                       "поставить таймер, сказать время. Просто попроси",
-                      "Время, дата, программы, сайты, файлы, папки, таймер, монетка и кубик. Что попробуем?",
+                      "Время, дата, программы, сайты, поиск, музыка, файлы, папки, таймер, монетка и кубик. Что попробуем?",
                       "Открываю программы и сайты, работаю с файлами и папками, засекаю время и помогаю "
                       "решить спор монеткой"],
         # Для этапа 2 (core/wakeword.py): переспрос после тишины и приветствие при запуске.
@@ -219,6 +227,14 @@ PHRASES: dict[str, dict[str, list[str]]] = {
                          "Maybe time to rest soon", "It's the middle of the night"],
         "error": ["That didn't work: {error}", "Something went wrong: {error}",
                   "The command failed: {error}", "Oops, an error: {error}"],
+        "media_pause": ["Paused", "Music paused", "Pausing", "Stopped"],
+        "media_play": ["Playing", "Resuming", "Music on", "Let's go on"],
+        "media_next": ["Next track", "Skipping", "Next one", "Playing the next one"],
+        "media_prev": ["Previous track", "Going back", "Back one", "Playing the previous one"],
+        "search_done": ["Searching {engine} for {query}", "Opening search: {query}", "Let's find {query}",
+                        "Here's what {engine} has on {query}"],
+        "search_what": ["What should I search for?", "Tell me what to find", "Search for what?",
+                        "What's the query?"],
         "error_short": ["That didn't work, something went wrong", "Oops, that failed. Details are on screen",
                         "The command failed, I logged the error", "Couldn't do that, sorry"],
         "file_created": ["Created {what} named {name} in {where}", "Done: {what}, {name}, in {where}",

@@ -45,7 +45,7 @@ DEFAULT_APPS: dict[str, dict] = {
     "discord": {
         "title": "Дискорд",
         "title_en": "Discord",
-        "names": ["дискорд", "дискот", "ди скотт", "ди скот", "discord"],
+        "names": ["дискорд", "дискот", "ди скотт", "ди скот", "где скотт", "discord"],
         "launch": [[r"%LOCALAPPDATA%\Discord\Update.exe", "--processStart", "Discord.exe"]],
         "shortcut": "Discord",
         "process": "Discord.exe",

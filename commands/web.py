@@ -21,6 +21,18 @@ SITES: dict[str, dict] = {
                "url": "https://ya.ru"},
     "google": {"title": "Google", "names": ["гугл", "гугле", "google"],
                "url": "https://www.google.com"},
+    "yandex_music": {"title": "Яндекс Музыку", "title_en": "Yandex Music",
+                     "names": ["яндекс музыка", "яндекс музыку", "яндекс музыки",
+                               "yandex music"],
+                     "url": "https://music.yandex.ru"},
+    "steam": {"title": "сайт Стима", "title_en": "the Steam website",
+              "names": ["стим", "стима", "стиме", "с тем", "стем", "steam"],
+              "url": "https://store.steampowered.com"},
+    "discord": {"title": "сайт Дискорда", "title_en": "the Discord website",
+                "names": ["дискорд", "ди скотт", "ди скот", "где скотт", "discord"],
+                "url": "https://discord.com/app"},
+    "github": {"title": "GitHub", "names": ["гитхаб", "гит хаб", "github", "git hub"],
+               "url": "https://github.com"},
 }
 SITE_COMMAND_WORDS = {"открой", "открыть", "зайди", "на", "сайт", "сайта", "мне",
                       "open", "go", "to", "the", "site", "website", "page", "please"}

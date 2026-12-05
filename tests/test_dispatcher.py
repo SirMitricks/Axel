@@ -37,9 +37,30 @@ def test_unknown():
     assert handle("аксель спой песню") in PHRASES["ru"]["unknown"]
 
 
-def test_every_reply_has_three_variants_in_both_languages():
+def test_every_reply_has_four_variants_in_both_languages():
     assert PHRASES["ru"].keys() == PHRASES["en"].keys()
-    assert all(len(v) >= 3 for lang in PHRASES.values() for v in lang.values())
+    assert all(len(v) >= 4 for lang in PHRASES.values() for v in lang.values())
+
+
+def test_part_of_day():
+    from commands.phrases import part_of_day
+    assert [part_of_day(h) for h in (7, 13, 20, 2)] == ["morning", "day", "evening", "night"]
+
+
+def test_late_comment_only_at_night():
+    from datetime import datetime
+    from commands import info
+    night, _ = info.time_reply_live(datetime(2026, 12, 5, 2, 10))
+    evening, _ = info.time_reply_live(datetime(2026, 12, 5, 20, 10))
+    assert any(c in night for c in PHRASES["ru"]["late_comment"])
+    assert not any(c in evening for c in PHRASES["ru"]["late_comment"])
+
+
+def test_stress_mark_goes_to_speech_only(monkeypatch):
+    from core import dispatcher
+    from core.dispatcher import Intent, _run
+    reply = _run(Intent("x", [], lambda *a: "Открыл з+амок"), "", "ru", [])
+    assert reply.text == "Открыл замок" and reply.to_speak == "Открыл з+амок"
 
 
 @pytest.mark.parametrize("phrase,intent", [
@@ -116,7 +137,8 @@ def test_open_app_falls_back_to_site(monkeypatch):
 ])
 def test_greeting(ru, en, lang):
     reply = respond(ru, {"en": en})
-    assert reply.lang == lang and reply.text in PHRASES[lang]["greeting"]
+    all_greetings = [p for k, v in PHRASES[lang].items() if k.startswith("greeting_") for p in v]
+    assert reply.lang == lang and reply.text in all_greetings
 
 
 def test_hi_does_not_match_him():
@@ -128,3 +150,9 @@ def test_reply_speech_for_time():
     reply = respond("который час")
     assert reply.speech and not any(ch.isdigit() for ch in reply.speech)
     assert reply.to_speak == reply.speech
+
+
+def test_no_immediate_repeats():
+    from commands.phrases import say
+    seq = [say("open_browser") for _ in range(30)]
+    assert all(seq[i] not in seq[max(0, i - 2):i] for i in range(1, len(seq)))

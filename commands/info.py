@@ -5,6 +5,7 @@ import random
 from datetime import datetime
 
 from commands import numwords
+from commands.phrases import say
 
 MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
           "августа", "сентября", "октября", "ноября", "декабря")
@@ -59,6 +60,19 @@ def date_reply(now: datetime | None = None, lang: str = "ru") -> tuple[str, str]
     text = f"{weekday}, {now.day} {month} {now.year} года"
     speech = f"{weekday}, {numwords.ru_day(now.day)} {month} {numwords.ru_year_genitive(now.year)} года"
     return prefix + text, prefix + speech
+
+
+def _late(h: int, lang: str) -> str:
+    """Комментарий, если на часах глубокая ночь (0–4)."""
+    return (". " + say("late_comment", lang)) if 0 <= h <= 4 else ""
+
+
+def time_reply_live(now: datetime | None = None, lang: str = "ru") -> tuple[str, str]:
+    """Время + комментарий ночью («Уже поздно, не забудь поспать»)."""
+    now = now or datetime.now()
+    text, speech = time_reply(now, lang)
+    extra = _late(now.hour, lang)
+    return text + extra, speech + extra
 
 
 def current_time(now: datetime | None = None, lang: str = "ru") -> str:

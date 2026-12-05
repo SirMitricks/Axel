@@ -1,6 +1,7 @@
 """Команды браузера."""
 from __future__ import annotations
 
+import difflib
 import shlex
 import subprocess
 import sys
@@ -11,6 +12,18 @@ from commands.phrases import say
 
 # Запасной вариант, если браузер по умолчанию не удалось найти в реестре.
 FALLBACK_URL = "https://ya.ru"
+
+# ДОПУЩЕНИЕ: стартовый список сайтов, Nita его ещё не утверждала.
+SITES: dict[str, dict] = {
+    "youtube": {"title": "YouTube", "names": ["ютуб", "ютюб", "ютубе", "youtube", "you tube"],
+                "url": "https://www.youtube.com"},
+    "yandex": {"title": "Яндекс", "title_en": "Yandex", "names": ["яндекс", "yandex"],
+               "url": "https://ya.ru"},
+    "google": {"title": "Google", "names": ["гугл", "гугле", "google"],
+               "url": "https://www.google.com"},
+}
+SITE_COMMAND_WORDS = {"открой", "открыть", "зайди", "на", "сайт", "сайта", "мне",
+                      "open", "go", "to", "the", "site", "website", "page", "please"}
 
 _USER_CHOICE = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice"
 
@@ -48,14 +61,40 @@ def default_browser_exe() -> str | None:
     return exe if exe and Path(exe).exists() else None
 
 
-def open_browser(url: str | None = None) -> str:
+def find_site(text: str) -> dict | None:
+    words = [w for w in text.split() if w not in SITE_COMMAND_WORDS]
+    phrase = " ".join(words)
+    if not phrase:
+        return None
+    by_name = {n: site for site in SITES.values() for n in site["names"]}
+    for name in sorted(by_name, key=len, reverse=True):
+        if f" {name} " in f" {phrase} ":
+            return by_name[name]
+    for piece in [phrase] + words:
+        match = difflib.get_close_matches(piece, by_name, n=1, cutoff=0.75)
+        if match:
+            return by_name[match[0]]
+    return None
+
+
+def open_site(text: str, lang: str = "ru", alt_text: str | None = None) -> str:
+    """«открой сайт ютуб» / «open site youtube»."""
+    site = find_site(text) or (find_site(alt_text) if alt_text else None)
+    if site is None:
+        return say("unknown_site", lang)
+    webbrowser.open(site["url"], new=2)
+    title = site.get("title_en", site["title"]) if lang == "en" else site["title"]
+    return say("open_site", lang, title=title)
+
+
+def open_browser(url: str | None = None, lang: str = "ru") -> str:
     """Открыть браузер по умолчанию. Без url — просто запустить браузер."""
     if url:
         webbrowser.open(url, new=2)
-        return say("open_browser")
+        return say("open_browser", lang)
     exe = default_browser_exe()
     if exe:
         subprocess.Popen([exe])
     else:
         webbrowser.open(FALLBACK_URL, new=2)
-    return say("open_browser")
+    return say("open_browser", lang)

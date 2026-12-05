@@ -4,7 +4,9 @@
 в config.json, в разделе "apps" (тот же формат, ключ — внутреннее имя).
 
 Формат программы:
-    names    — как её называют голосом (так, как пишет Vosk: кириллицей)
+    title    — как называть программу в русском ответе (title_en — в английском)
+    names    — как её называют голосом: так, как пишет русская модель Vosk
+               (кириллицей), и английские названия для английской модели
     launch   — варианты запуска по порядку, берётся первый существующий:
                строка — путь к exe/ярлыку (переменные %APPDATA% раскрываются),
                список — [путь к exe, аргументы...],
@@ -25,6 +27,7 @@ from commands.phrases import say
 DEFAULT_APPS: dict[str, dict] = {
     "telegram": {
         "title": "Телеграм",
+        "title_en": "Telegram",
         "names": ["телеграм", "телеграмм", "телега", "telegram"],
         "launch": [r"%APPDATA%\Telegram Desktop\Telegram.exe"],
         "shortcut": "Telegram",
@@ -32,7 +35,8 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "steam": {
         "title": "Стим",
-        "names": ["стим", "стиме", "стима", "steam"],
+        "title_en": "Steam",
+        "names": ["стим", "стиме", "стима", "с тем", "стем", "steam"],
         "launch": [r"%ProgramFiles(x86)%\Steam\steam.exe", r"%ProgramFiles%\Steam\steam.exe",
                    "uri:steam://open/main"],
         "shortcut": "Steam",
@@ -40,14 +44,17 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "discord": {
         "title": "Дискорд",
-        "names": ["дискорд", "дискот", "discord"],
+        "title_en": "Discord",
+        "names": ["дискорд", "дискот", "ди скотт", "ди скот", "discord"],
         "launch": [[r"%LOCALAPPDATA%\Discord\Update.exe", "--processStart", "Discord.exe"]],
         "shortcut": "Discord",
         "process": "Discord.exe",
     },
     "vscode": {
         "title": "VS Code",
-        "names": ["вс код", "ви эс код", "визуал студио код", "вскод", "код", "vscode"],
+        "title_en": "VS Code",
+        "names": ["вс код", "ви эс код", "визуал студио код", "вскод", "код", "vscode", "vs code",
+                  "visual studio code", "visual studio", "code"],
         "launch": [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe",
                    r"%ProgramFiles%\Microsoft VS Code\Code.exe"],
         "shortcut": "Visual Studio Code",
@@ -55,6 +62,7 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "claude": {
         "title": "Claude",
+        "title_en": "Claude",
         "names": ["клод", "клауд", "клоуд", "claude"],
         "launch": [r"%LOCALAPPDATA%\AnthropicClaude\claude.exe"],
         "shortcut": "Claude",
@@ -62,6 +70,7 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "vpnus": {
         "title": "VPN",
+        "title_en": "VPN",
         "names": ["впн", "впнус", "вэпээн", "vpnus", "vpn"],
         "launch": [r"%ProgramFiles%\VPNUS\vpnus.exe"],
         "shortcut": "VPNUS",
@@ -74,7 +83,9 @@ START_MENU_DIRS = [r"%APPDATA%\Microsoft\Windows\Start Menu\Programs",
 # Слова-команды, которые не являются частью названия программы.
 COMMAND_WORDS = {"открой", "открыть", "запусти", "запустить", "включи", "включить",
                  "закрой", "закрыть", "заверши", "завершить", "выйди", "из",
-                 "программу", "программа", "приложение", "мне"}
+                 "программу", "программа", "приложение", "мне",
+                 "open", "launch", "start", "run", "close", "quit", "exit", "kill",
+                 "the", "app", "application", "program", "please", "me"}
 _CONFIG = Path(__file__).resolve().parent.parent / "config.json"
 
 
@@ -150,26 +161,39 @@ def _taskkill(process: str) -> None:
     subprocess.run(["taskkill", "/IM", process], capture_output=True)
 
 
-def open_app(text: str) -> str:
-    app = find_app(text, load_apps())
+def _title(app: dict, lang: str) -> str:
+    return app.get("title_en", app["title"]) if lang == "en" else app["title"]
+
+
+def _pick(text: str, alt_text: str | None) -> dict | None:
+    """Ищем программу в основной фразе, а если нет — в фразе второй модели."""
+    apps = load_apps()
+    app = find_app(text, apps)
+    if app is None and alt_text:
+        app = find_app(alt_text, apps)
+    return app
+
+
+def open_app(text: str, lang: str = "ru", alt_text: str | None = None) -> str:
+    app = _pick(text, alt_text)
     if app is None:
-        return say("unknown_app")
+        return say("unknown_app", lang)
     if _launch(app):
-        return say("open_app", title=app["title"])
-    return say("app_not_found", title=app["title"])
+        return say("open_app", lang, title=_title(app, lang))
+    return say("app_not_found", lang, title=_title(app, lang))
 
 
-def close_app(text: str) -> str:
+def close_app(text: str, lang: str = "ru", alt_text: str | None = None) -> str:
     """Мягкое закрытие: программа получает обычный запрос «закройся».
 
     Telegram, Discord и Steam на такой запрос часто прячутся в трей,
     а не выходят. Принудительно не завершаем (так решила Nita).
     """
-    app = find_app(text, load_apps())
+    app = _pick(text, alt_text)
     if app is None:
-        return say("unknown_app")
+        return say("unknown_app", lang)
     process = app["process"]
     if not is_running(process):
-        return say("not_running", title=app["title"])
+        return say("not_running", lang, title=_title(app, lang))
     _taskkill(process)
-    return say("close_app", title=app["title"])
+    return say("close_app", lang, title=_title(app, lang))

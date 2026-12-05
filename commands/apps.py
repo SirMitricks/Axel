@@ -1,0 +1,175 @@
+"""Запуск и закрытие программ по названию.
+
+Список программ ниже (DEFAULT_APPS). Его можно дополнить или поправить
+в config.json, в разделе "apps" (тот же формат, ключ — внутреннее имя).
+
+Формат программы:
+    names    — как её называют голосом (так, как пишет Vosk: кириллицей)
+    launch   — варианты запуска по порядку, берётся первый существующий:
+               строка — путь к exe/ярлыку (переменные %APPDATA% раскрываются),
+               список — [путь к exe, аргументы...],
+               "uri:steam://open/main" — ссылка-протокол
+    shortcut — имя ярлыка в меню «Пуск», если пути выше не нашлись
+    process  — имя процесса для закрытия (как в диспетчере задач)
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from commands.phrases import say
+
+DEFAULT_APPS: dict[str, dict] = {
+    "telegram": {
+        "title": "Телеграм",
+        "names": ["телеграм", "телеграмм", "телега", "telegram"],
+        "launch": [r"%APPDATA%\Telegram Desktop\Telegram.exe"],
+        "shortcut": "Telegram",
+        "process": "Telegram.exe",
+    },
+    "steam": {
+        "title": "Стим",
+        "names": ["стим", "steam"],
+        "launch": [r"%ProgramFiles(x86)%\Steam\steam.exe", r"%ProgramFiles%\Steam\steam.exe",
+                   "uri:steam://open/main"],
+        "shortcut": "Steam",
+        "process": "steam.exe",
+    },
+    "discord": {
+        "title": "Дискорд",
+        "names": ["дискорд", "дискот", "discord"],
+        "launch": [[r"%LOCALAPPDATA%\Discord\Update.exe", "--processStart", "Discord.exe"]],
+        "shortcut": "Discord",
+        "process": "Discord.exe",
+    },
+    "vscode": {
+        "title": "VS Code",
+        "names": ["вс код", "ви эс код", "визуал студио код", "вскод", "код", "vscode"],
+        "launch": [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe",
+                   r"%ProgramFiles%\Microsoft VS Code\Code.exe"],
+        "shortcut": "Visual Studio Code",
+        "process": "Code.exe",
+    },
+    "claude": {
+        "title": "Claude",
+        "names": ["клод", "клауд", "клоуд", "claude"],
+        "launch": [r"%LOCALAPPDATA%\AnthropicClaude\claude.exe"],
+        "shortcut": "Claude",
+        "process": "claude.exe",
+    },
+    "vpnus": {
+        "title": "VPN",
+        "names": ["впн", "впнус", "вэпээн", "vpnus", "vpn"],
+        "launch": [r"%ProgramFiles%\VPNUS\vpnus.exe"],
+        "shortcut": "VPNUS",
+        "process": "vpnus.exe",
+    },
+}
+
+START_MENU_DIRS = [r"%APPDATA%\Microsoft\Windows\Start Menu\Programs",
+                   r"%ProgramData%\Microsoft\Windows\Start Menu\Programs"]
+# Слова-команды, которые не являются частью названия программы.
+COMMAND_WORDS = {"открой", "открыть", "запусти", "запустить", "включи", "включить",
+                 "закрой", "закрыть", "заверши", "завершить", "выйди", "из",
+                 "программу", "программа", "приложение", "мне"}
+_CONFIG = Path(__file__).resolve().parent.parent / "config.json"
+
+
+def load_apps(config_path: Path = _CONFIG) -> dict[str, dict]:
+    apps = {k: dict(v) for k, v in DEFAULT_APPS.items()}
+    if config_path.exists():
+        user = json.loads(config_path.read_text(encoding="utf-8")).get("apps", {})
+        for key, value in user.items():
+            apps.setdefault(key, {}).update(value)
+    return apps
+
+
+def find_app(text: str, apps: dict[str, dict]) -> dict | None:
+    """Найти программу по фразе. Сначала точное вхождение, потом похожее слово."""
+    words = [w for w in text.split() if w not in COMMAND_WORDS]
+    phrase = " ".join(words)
+    if not phrase:
+        return None
+    # точное вхождение названия (длинные названия проверяем первыми)
+    candidates = sorted(((n, a) for a in apps.values() for n in a.get("names", [])),
+                        key=lambda p: -len(p[0]))
+    for name, app in candidates:
+        if f" {name} " in f" {phrase} ":
+            return app
+    # нечёткое совпадение: Vosk мог распознать название чуть иначе
+    by_name = {n: a for n, a in candidates}
+    for piece in [phrase] + words:
+        match = difflib.get_close_matches(piece, by_name, n=1, cutoff=0.75)
+        if match:
+            return by_name[match[0]]
+    return None
+
+
+def _expand(path: str) -> str:
+    return os.path.expandvars(path)
+
+
+def _find_shortcut(name: str) -> Path | None:
+    for base in START_MENU_DIRS:
+        root = Path(_expand(base))
+        if root.is_dir():
+            for lnk in root.rglob("*.lnk"):
+                if lnk.stem.lower() == name.lower():
+                    return lnk
+    return None
+
+
+def _launch(app: dict) -> bool:
+    for option in app.get("launch", []):
+        if isinstance(option, str) and option.startswith("uri:"):
+            os.startfile(option[4:])  # type: ignore[attr-defined]  # только Windows
+            return True
+        cmd = [option] if isinstance(option, str) else list(option)
+        exe = _expand(cmd[0])
+        if Path(exe).exists():
+            subprocess.Popen([exe, *cmd[1:]], cwd=str(Path(exe).parent))
+            return True
+    if app.get("shortcut"):
+        lnk = _find_shortcut(app["shortcut"])
+        if lnk:
+            os.startfile(str(lnk))  # type: ignore[attr-defined]
+            return True
+    return False
+
+
+def is_running(process: str) -> bool:
+    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {process}", "/NH"],
+                         capture_output=True, text=True).stdout
+    return process.lower() in out.lower()
+
+
+def _taskkill(process: str) -> None:
+    subprocess.run(["taskkill", "/IM", process], capture_output=True)
+
+
+def open_app(text: str) -> str:
+    app = find_app(text, load_apps())
+    if app is None:
+        return say("unknown_app")
+    if _launch(app):
+        return say("open_app", title=app["title"])
+    return say("app_not_found", title=app["title"])
+
+
+def close_app(text: str) -> str:
+    """Мягкое закрытие: программа получает обычный запрос «закройся».
+
+    Telegram, Discord и Steam на такой запрос часто прячутся в трей,
+    а не выходят. Принудительно не завершаем (так решила Nita).
+    """
+    app = find_app(text, load_apps())
+    if app is None:
+        return say("unknown_app")
+    process = app["process"]
+    if not is_running(process):
+        return say("not_running", title=app["title"])
+    _taskkill(process)
+    return say("close_app", title=app["title"])

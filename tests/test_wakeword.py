@@ -280,3 +280,16 @@ def test_multi_detector_wakes_on_any_language():
     assert d.feed("аксель".encode())
     assert not d.feed(b"hello")
     assert set(d.words) == {"аксель", "axel"}
+
+
+def test_unk_tokens_removed_from_alternatives():
+    class NamesFake(FakeRecognizer):
+        def accept(self, chunk):
+            if chunk != SILENCE:
+                self.buf.append("steam" if chunk.decode() == "с" else "[unk]")
+            return None
+
+    loop, commands, *_ = make_loop(
+        words("аксель", "запусти", "с", "тем", None), extra={"names": NamesFake()})
+    loop.run()
+    assert commands == [("запусти с тем", {"names": "steam"})]

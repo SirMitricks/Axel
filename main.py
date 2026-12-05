@@ -17,15 +17,16 @@ import argparse
 import logging
 import sys
 
-from core.config import load_config, resolve_path
+from core.config import PROJECT_ROOT, load_config, resolve_path
 from core.listener import Listener, list_input_devices
-from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
+from core.recognizer import ModelNotFoundError, load_model, recognize_wav
 from core.speaker import Speaker, default_engine
 from core.wakeword import check_vocabulary, make_start_verifier, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
 from core.hotkey import start_hotkey
 from core.micbusy import other_app_uses_mic
 from commands import phrases
+from core.whisper_stt import make_recognizer
 
 STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
 
@@ -64,7 +65,7 @@ def run_echo(cfg: dict) -> int:
         device=audio["device"],
         blocksize=audio["blocksize"],
     )
-    recognizer = Recognizer(model, audio["sample_rate"])
+    recognizer = make_recognizer(cfg, model, PROJECT_ROOT)
     speaker = Speaker.from_config(tts, listener=listener)
 
     with listener:
@@ -180,7 +181,7 @@ def run_assistant(cfg: dict) -> int:
     def on_state(state: State) -> None:
         print(f"[{state.value}]")
 
-    loop = WakeLoop(listener, detector, Recognizer(model, sr), speaker,
+    loop = WakeLoop(listener, detector, make_recognizer(cfg, model, PROJECT_ROOT), speaker,
                     on_command, config=wcfg, on_state=on_state, extra_recognizers=extra,
                     ask_phrase=lambda: phrases.say("wake_followup", "ru"),
                     mic_busy=other_app_uses_mic if wopts.get("auto_pause", True) else None)

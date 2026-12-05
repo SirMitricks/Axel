@@ -8,6 +8,14 @@
     "model_path": "models/vosk-model-small-ru-0.22",
     "en_model_path": "models/vosk-model-small-en-us-0.15"
   },
+  "stt": {
+    "engine": "groq",
+    "groq": {
+      "model": "whisper-large-v3-turbo",
+      "api_key_env": "GROQ_API_KEY",
+      "language": null
+    }
+  },
   "tts": {
     "engine": "silero",
     "voice": "Pavel",

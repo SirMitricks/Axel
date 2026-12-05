@@ -32,6 +32,21 @@ python scripts/silero_voices.py --lang en --range 0 20   # английские 
 Модели Silero распространяются по лицензии CC BY-NC 4.0: для личного
 использования подходят, для коммерческого нет.
 
+### Распознавание команд через Groq (по умолчанию в config.json)
+
+Слово «Аксель» и границы фразы определяет Vosk офлайн. Текст команды
+распознаёт Whisper large-v3-turbo в облаке Groq: он понимает русский
+вместе с английскими названиями («запусти Steam», «открой README.md»).
+В интернет уходит только фраза после слова активации. Без интернета
+или без ключа Axel распознаёт через Vosk.
+
+1. Ключ: [console.groq.com](https://console.groq.com) → API Keys → Create API Key.
+2. `setx GROQ_API_KEY "ключ"` и перезапустить PowerShell. Ключ не кладите в config.json и в git.
+3. Проверка скорости: `python scripts/bench_stt.py --groq --models --no-vosk`.
+
+`stt.engine` в config.json: `"groq"`, `"vosk"` или `"whisper"` (локальный
+faster-whisper, на слабом процессоре около 5 с на фразу).
+
 ## Проверка по шагам
 
 ```powershell

@@ -124,12 +124,32 @@ def find_app_named(text: str, apps: dict[str, dict]) -> tuple[dict, str] | None:
     for name, app in candidates:
         if f" {name} " in f" {phrase} ":
             return app, name
-    # нечёткое совпадение: Vosk мог распознать название чуть иначе
+    # нечёткое совпадение: название распознано чуть иначе
     by_name = {n: a for n, a in candidates}
     for piece in [phrase] + words:
         match = difflib.get_close_matches(piece, by_name, n=1, cutoff=0.75)
         if match:
             return by_name[match[0]], match[0]
+    # по звучанию: кириллица ↔ латиница («стим» → Steam, «вижуал студио код» → VS Code)
+    hit = sound_match(words, by_name)
+    if hit:
+        return by_name[hit], hit
+    return None
+
+
+def sound_match(words: list[str], names) -> str | None:
+    """Ищем название, совпадающее по «скелету» звучания с 1–3 соседними словами фразы."""
+    from commands.fileops import sound_key
+    keys = {}
+    for n in names:
+        k = sound_key(n.replace(" ", ""))
+        if len(k) >= 3:
+            keys.setdefault(k, n)
+    for size in (3, 2, 1):
+        for i in range(len(words) - size + 1):
+            k = sound_key("".join(words[i:i + size]))
+            if len(k) >= 3 and k in keys:
+                return keys[k]
     return None
 
 

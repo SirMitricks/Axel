@@ -102,3 +102,34 @@ def test_time_question():
 @pytest.mark.parametrize("wake", ["Аксель", "Axel", "Аксел", "Акcель", "аксель,", "AXEL"])
 def test_wake_word_spellings_are_stripped(wake):
     assert normalize(f"{wake} открой steam") == "открой steam"
+
+
+# ---- Yandex SpeechKit пишет всё кириллицей ----
+
+@pytest.mark.parametrize("phrase,process", [
+    ("запусти стим", "steam.exe"), ("открой дискорда", "Discord.exe"),
+    ("запусти вижуал студио код", "Code.exe"), ("открой клауд", "claude.exe"),
+    ("запусти телеграм", "Telegram.exe"),
+])
+def test_cyrillic_app_names(env, phrase, process):
+    respond(phrase)
+    assert env["launched"] == [process]
+
+
+def test_cyrillic_site(env):
+    respond("открой сайт джитхаб")
+    assert env["urls"] == ["https://github.com"]
+
+
+def test_cyrillic_file_and_folder(env):
+    (env["desk"] / "README.md").write_text("x")
+    (env["desk"] / "backend").mkdir()
+    respond("открой ридми точка эмди")
+    reply = respond("перенеси папку бэкенд на флешку")
+    assert reply.expects_answer and "backend" in reply.text
+    assert [p.name for p in env["opened"]] == ["README.md"]
+
+
+def test_unknown_cyrillic_app_stays_unknown(env):
+    respond("запусти фотошоп")
+    assert env["launched"] == []

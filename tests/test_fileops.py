@@ -353,3 +353,37 @@ def test_error_is_not_read_aloud(env, monkeypatch):
     (env["desk"] / "README.md").write_text("x")
     reply = respond("открой файл readme.md")
     assert reply.to_speak in PHRASES["ru"]["error_short"] and "WinError" in reply.text
+
+
+# ---- «какой из них?» с типом файла (пожелание Nita) ----
+
+def test_which_reads_name_and_type(env):
+    (env["desk"] / "Тест.docx").write_text("x")
+    (env["desk"] / "Тест.xlsx").write_text("x")
+    reply = respond("переименуй тест в проверка")
+    assert "документ Ворд" in reply.to_speak and "таблица Эксель" in reply.to_speak
+    assert "первый" in reply.to_speak and not any(c.isdigit() for c in reply.to_speak)
+    assert "Тест.docx" in reply.text and "Тест.xlsx" in reply.text
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("эксель", "Проверка.xlsx"), ("таблицу", "Проверка.xlsx"), ("ворд", "Проверка.docx"),
+    ("документ", "Проверка.docx"), ("второй", "Проверка.xlsx"), ("1", "Проверка.docx"),
+])
+def test_which_accepts_type_answer(env, answer, expected):
+    (env["desk"] / "Тест.docx").write_text("x")
+    (env["desk"] / "Тест.xlsx").write_text("x")
+    respond("переименуй тест в проверка")
+    reply = respond(answer)
+    assert reply.expects_answer, reply.text
+    respond("да")
+    assert (env["desk"] / expected).exists()
+
+
+def test_type_words_ignored_when_types_equal(env):
+    (env["desk"] / "Курсовая работа.docx").write_text("1")
+    (env["desk"] / "Курсовая старая.docx").write_text("2")
+    respond("удали курсовую")
+    reply = respond("ворд")  # оба Word — «ворд» не выбирает ни один
+    assert not reply.expects_answer or "Курсовая" not in reply.text
+    assert env["recycled"] == []

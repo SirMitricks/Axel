@@ -207,7 +207,7 @@ def find_items(folder: Path, fragment: str, kind: str | None) -> list[Path]:
         frag = translit(frag)  # ищем латиницей, если кириллицей ничего нет
     exact = [p for p, s in stems.items() if s == frag or _norm(p.name) == frag]
     if exact:
-        return exact
+        return sorted(exact, key=lambda p: p.name)
     partial = [p for p, s in stems.items() if _hits(frag, s)]
     if partial:
         return sorted(partial, key=lambda p: p.name)
@@ -238,6 +238,74 @@ def _tidy(text: str) -> str:
     while "  " in text:
         text = text.replace("  ", " ")
     return text.replace(" ,", ",").strip()
+
+
+# ---------- «какой из них?» ----------
+
+# Тип файла понятными словами: (рус. текст, рус. речь, англ., слова для ответа)
+_TYPES = [
+    ((".docx", ".doc", ".rtf", ".odt"), "документ Word", "документ Ворд", "Word document",
+     ("ворд", "word", "~документ", "~вордовск")),
+    ((".xlsx", ".xls", ".ods"), "таблица Excel", "таблица Эксель", "Excel spreadsheet",
+     ("~эксел", "excel", "~таблиц")),
+    ((".csv",), "таблица CSV", "таблица цэ эс вэ", "CSV table", ("csv", "~таблиц")),
+    ((".pptx", ".ppt"), "презентация PowerPoint", "презентация Пауэрпоинт", "PowerPoint presentation",
+     ("~презентац", "~пауэрпоинт", "powerpoint")),
+    ((".txt",), "текстовый файл", "текстовый файл", "text file", ("~текст", "txt", "блокнот")),
+    ((".md",), "файл Markdown", "файл маркдаун", "Markdown file", ("~маркдаун", "markdown", "мд")),
+    ((".pdf",), "файл PDF", "файл пэ дэ эф", "PDF file", ("пдф", "pdf")),
+    ((".lnk", ".url"), "ярлык", "ярлык", "shortcut", ("~ярлык", "shortcut")),
+    ((".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"), "картинка", "картинка", "picture",
+     ("~картинк", "~фото", "~изображ", "picture", "image")),
+    ((".mp3", ".wav", ".flac", ".ogg"), "аудио", "аудио", "audio file", ("~аудио", "~музык", "~песн")),
+    ((".mp4", ".avi", ".mkv", ".mov"), "видео", "видео", "video", ("~видео", "video")),
+    ((".py",), "файл Python", "файл питон", "Python file", ("~питон", "python")),
+    ((".exe", ".msi"), "программа", "программа", "program", ("~программ", "exe")),
+    ((".zip", ".rar", ".7z"), "архив", "архив", "archive", ("~архив", "zip", "rar")),
+]
+_ORD_SPEECH = ["первый", "второй", "третий", "четвёртый", "пятый"]
+_ORD_SPEECH_EN = ["first", "second", "third", "fourth", "fifth"]
+
+
+def describe(path: Path, lang: str = "ru") -> tuple[str, str, tuple[str, ...]]:
+    """(текст, речь, слова для ответа): «Тест, документ Word», «Тест, документ Ворд», (ворд, …)."""
+    name = path.stem if path.is_file() else path.name
+    if path.is_dir():
+        kind = ("папка", "папка", "folder", ("~папк", "folder"))
+    else:
+        ext = path.suffix.lower()
+        kind = next(((t, sp, en, w) for exts, t, sp, en, w in _TYPES if ext in exts), None)
+        if kind is None:
+            e = ext.lstrip(".") or "без расширения"
+            kind = (f"файл {e}", f"файл {e}", f"{e} file", (e,))
+    text_kind, speech_kind, en_kind, words = kind
+    if lang == "en":
+        return f"{name}, {en_kind}", f"{name}, {en_kind}", words
+    return f"{name}, {text_kind}", f"{name}, {speech_kind}", words
+
+
+def ask_which(items: list[Path], act, lang: str):
+    """Спросить, какой из похожих файлов нужен. Варианты зачитываются с типом:
+    «первый: Тест, документ Ворд; второй: Тест, таблица Эксель». Ответить можно
+    номером, именем или типом («ворд», «эксель», «папку»)."""
+    items = items[:len(ORDINALS)]
+    descs = [describe(it, lang) for it in items]
+    # слова типа помогают, только если тип у вариантов разный
+    kinds = [d[0].split(", ", 1)[-1] for d in descs]
+    choices = []
+    for i, (item, (_, _, type_words)) in enumerate(zip(items, descs)):
+        words = ORDINALS[i] + (_norm(item.stem if item.is_file() else item.name), _norm(item.name))
+        if kinds.count(kinds[i]) == 1:
+            words += type_words
+        choices.append(Choice(words, lambda item=item: act(item)))
+    choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
+    CONTEXT.ask_choice(choices, lang)
+    ords = _ORD_SPEECH_EN if lang == "en" else _ORD_SPEECH
+    # на экране ещё и полное имя файла, голосом — только понятные слова
+    text_opts = "; ".join(f"{i + 1}: {d[0]} ({it.name})" for i, (d, it) in enumerate(zip(descs, items)))
+    speech_opts = "; ".join(f"{ords[i]}: {d[1]}" for i, d in enumerate(descs))
+    template = say("which_item", lang, options="{o}")
+    return template.replace("{o}", text_opts), template.replace("{o}", speech_opts)
 
 
 # ---------- корзина ----------
@@ -413,15 +481,7 @@ def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> 
         return _tidy(say("item_not_found", lang, name=p["name"], where=where))
     if len(items) == 1:
         return _with_dest(op, items[0], dst, p["new_name"], lang)
-    items = items[:len(ORDINALS)]
-    choices = []
-    for i, item in enumerate(items):
-        own = _norm(item.stem if item.is_file() else item.name)
-        choices.append(Choice(ORDINALS[i] + (own,),
-                              lambda item=item: _with_dest(op, item, dst, p["new_name"], lang)))
-    choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
-    CONTEXT.ask_choice(choices, lang)
-    return say("which_item", lang, options=", ".join(f"{i + 1}: {it.name}" for i, it in enumerate(items)))
+    return ask_which(items, lambda item: _with_dest(op, item, dst, p["new_name"], lang), lang)
 
 
 # ---------- несколько файлов в одной команде ----------
@@ -597,11 +657,7 @@ def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, q
 
     if len(hits) == 1:
         return go(hits[0])
-    hits = hits[:len(ORDINALS)]
-    choices = [Choice(ORDINALS[i] + (_norm(h.stem),), lambda h=h: go(h)) for i, h in enumerate(hits)]
-    choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
-    CONTEXT.ask_choice(choices, lang)
-    return say("which_item", lang, options=", ".join(f"{i + 1}: {h.name}" for i, h in enumerate(hits)))
+    return ask_which(hits, go, lang)
 
 
 def find_folder(name: str, extra_roots: list[Path] | None = None) -> Path | None:

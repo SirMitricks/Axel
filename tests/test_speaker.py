@@ -66,3 +66,80 @@ def test_say_empty_is_noop():
     log = []
     Speaker(engine=FakeEngine(log), listener=FakeListener(log)).say("  ")
     assert log == []
+
+
+def test_wpm_to_sapi_rate():
+    from core.speaker import wpm_to_sapi_rate
+
+    assert wpm_to_sapi_rate(180) == 0
+    assert wpm_to_sapi_rate(150) == -2
+    assert wpm_to_sapi_rate(1000) == 10
+    assert wpm_to_sapi_rate(0) == -10
+
+
+def test_default_engine_by_platform(monkeypatch):
+    from core import speaker
+
+    monkeypatch.setattr(speaker.sys, "platform", "win32")
+    assert isinstance(speaker.default_engine(), speaker.SapiEngine)
+    monkeypatch.setattr(speaker.sys, "platform", "linux")
+    assert isinstance(speaker.default_engine(), speaker.Pyttsx3Engine)
+
+
+class FakeToken:
+    def __init__(self, desc):
+        self.Id = "TOKEN_" + desc
+        self._desc = desc
+
+    def GetDescription(self):
+        return self._desc
+
+
+class FakeVoices:
+    def __init__(self, tokens):
+        self._t = tokens
+        self.Count = len(tokens)
+
+    def Item(self, i):
+        return self._t[i]
+
+
+class FakeSpVoice:
+    instances = []
+
+    def __init__(self):
+        self.Voice = None
+        self.Rate = self.Volume = None
+        self.spoken = []
+        FakeSpVoice.instances.append(self)
+
+    def GetVoices(self):
+        return FakeVoices([FakeToken("Microsoft Zira Desktop - English"),
+                           FakeToken("Microsoft Irina Desktop - Russian")])
+
+    def Speak(self, text, flags):
+        self.spoken.append((text, flags))
+
+
+def test_sapi_engine_speaks_every_phrase(monkeypatch):
+    import sys
+    import types
+
+    from core.speaker import SapiEngine
+
+    FakeSpVoice.instances = []
+    client = types.SimpleNamespace(CreateObject=lambda name: FakeSpVoice())
+    comtypes = types.ModuleType("comtypes")
+    comtypes.CoInitialize = lambda: None
+    comtypes.client = client
+    monkeypatch.setitem(sys.modules, "comtypes", comtypes)
+    monkeypatch.setitem(sys.modules, "comtypes.client", client)
+
+    eng = SapiEngine(rate=150, volume=0.5)
+    eng.say("раз")
+    eng.say("два")
+    sp = FakeSpVoice.instances[0]
+    assert len(FakeSpVoice.instances) == 1
+    assert sp.spoken == [("раз", 0), ("два", 0)]
+    assert sp.Voice.GetDescription().startswith("Microsoft Irina")
+    assert sp.Rate == -2 and sp.Volume == 50

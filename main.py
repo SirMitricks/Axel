@@ -19,7 +19,7 @@ import sys
 from core.config import load_config, resolve_path
 from core.listener import Listener, list_input_devices
 from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
-from core.speaker import Pyttsx3Engine, Speaker
+from core.speaker import Speaker, default_engine
 
 STOP_WORDS = {"стоп", "выход", "хватит"}
 
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{idx:3}  {name}")
         return 0
     if args.voices:
-        for name, vid in Pyttsx3Engine().voices():
+        for name, vid in default_engine().voices():
             print(f"{name}\n    {vid}")
         return 0
     if args.say:

@@ -1,14 +1,18 @@
 """Голосовой ответ (синтез речи).
 
-Сейчас движок — pyttsx3, он говорит голосами Windows (SAPI5). Для русского
-нужен установленный русский голос, например «Microsoft Irina Desktop».
-Движок спрятан за интерфейсом TTSEngine, поэтому позже можно добавить
-другой (например, Silero) без изменений в остальном коде.
+На Windows речь идёт напрямую через SAPI (голоса Windows), на других
+системах через pyttsx3. Для русского нужен установленный русский голос,
+например «Microsoft Irina Desktop». Движок спрятан за интерфейсом TTSEngine,
+поэтому позже можно добавить другой (например, Silero) без изменений
+в остальном коде.
 """
 from __future__ import annotations
 
 import logging
+import sys
+import threading
 import time
+from types import SimpleNamespace
 from typing import Any, Optional, Protocol
 
 log = logging.getLogger(__name__)
@@ -79,6 +83,70 @@ class Pyttsx3Engine:
         return [(v.name, v.id) for v in self._get().getProperty("voices")]
 
 
+def wpm_to_sapi_rate(wpm: int) -> int:
+    """Скорость в словах в минуту → шкала SAPI от -10 до 10.
+
+    Rate 0 в SAPI — обычная скорость, примерно 180 слов в минуту;
+    каждый шаг меняет её примерно на 6 %, поэтому шаг ≈ 15 слов в минуту.
+    """
+    return max(-10, min(10, round((wpm - 180) / 15)))
+
+
+class SapiEngine:
+    """Синтез напрямую через Windows SAPI (SAPI.SpVoice через comtypes).
+
+    pyttsx3 на Windows после первого runAndWait() иногда молчит на
+    следующих фразах, поэтому на Windows используется этот движок.
+    Speak() вызывается синхронно и блокирует, пока фраза не договорена.
+    COM-объект создаётся отдельно для каждого потока, который говорит.
+    """
+
+    def __init__(self, voice: Optional[str] = None, rate: int = 180, volume: float = 1.0):
+        self.voice = voice
+        self.rate = rate
+        self.volume = volume
+        self._local = threading.local()
+
+    def _get(self):
+        sp = getattr(self._local, "voice", None)
+        if sp is None:
+            import comtypes
+            import comtypes.client
+
+            comtypes.CoInitialize()  # для фоновых потоков; в главном не мешает
+            sp = comtypes.client.CreateObject("SAPI.SpVoice")
+            tokens = [sp.GetVoices().Item(i) for i in range(sp.GetVoices().Count)]
+            infos = [SimpleNamespace(id=t.Id, name=t.GetDescription(), languages=[], token=t)
+                     for t in tokens]
+            chosen = pick_voice(infos, self.voice)
+            if chosen is not None:
+                sp.Voice = chosen.token
+                log.info("голос: %s", chosen.name)
+            else:
+                log.warning(
+                    "русский голос не найден, говорю голосом по умолчанию. "
+                    "Установите русский голос: Параметры → Время и язык → Речь."
+                )
+            sp.Rate = wpm_to_sapi_rate(self.rate)
+            sp.Volume = max(0, min(100, round(self.volume * 100)))
+            self._local.voice = sp
+        return sp
+
+    def say(self, text: str) -> None:
+        self._get().Speak(text, 0)  # 0 = SVSFDefault: синхронно
+
+    def voices(self) -> list[tuple[str, str]]:
+        voices = self._get().GetVoices()
+        return [(voices.Item(i).GetDescription(), voices.Item(i).Id) for i in range(voices.Count)]
+
+
+def default_engine(voice: Optional[str] = None, rate: int = 180, volume: float = 1.0):
+    """SAPI на Windows, pyttsx3 на остальных системах."""
+    if sys.platform == "win32":
+        return SapiEngine(voice, rate, volume)
+    return Pyttsx3Engine(voice, rate, volume)
+
+
 class Speaker:
     """Говорит фразы. Если передан listener, на время речи ставит его
     на паузу, чтобы Axel не распознавал собственный голос."""
@@ -92,7 +160,7 @@ class Speaker:
         engine: Optional[TTSEngine] = None,
         tail_pause: float = 0.2,
     ):
-        self.engine = engine or Pyttsx3Engine(voice=voice, rate=rate, volume=volume)
+        self.engine = engine or default_engine(voice, rate, volume)
         self.listener = listener
         self.tail_pause = tail_pause
 

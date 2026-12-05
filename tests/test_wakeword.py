@@ -148,30 +148,38 @@ def test_config_from_dict_ignores_unknown_keys():
 
 # -- цикл ------------------------------------------------------------------
 
-def test_one_phrase_command_skips_reply():
+def test_one_phrase_command_beeps_without_asking():
     loop, commands, speaker, beeps, states, _ = make_loop(
         words("аксель", "открой", "браузер", None))
     loop.run()
     assert commands == ["открой браузер"]
-    assert speaker.said == [] and beeps == []
+    assert speaker.said == [] and len(beeps) == 1
     assert states == [State.IDLE, State.LISTENING, State.EXECUTING, State.IDLE]
 
 
-def test_two_step_beeps_and_says_random_reply():
+def test_pause_after_wake_word_then_command_without_asking():
     loop, commands, speaker, beeps, _, listener = make_loop(
         words("аксель", None, None, "который", "час", None))
     loop.run()
     assert commands == ["который час"]
-    assert len(beeps) == 1
-    assert len(speaker.said) == 1 and speaker.said[0] in loop.cfg.replies
-    assert listener.events[:3] == ["pause", "resume", "clear"]
+    assert len(beeps) == 1 and speaker.said == []
+    assert "pause" not in listener.events  # микрофон не выключаем на сигнал
 
 
-def test_timeout_returns_to_idle_without_command():
-    loop, commands, speaker, _, states, _ = make_loop(
-        words("аксель", *([None] * 20)), command_timeout=5)
+def test_silence_5s_then_asks_and_waits_again():
+    # TickClock: +0.5 с на вызов, 5 с тишины ≈ 10 чанков
+    loop, commands, speaker, _, _, _ = make_loop(
+        words("аксель", *([None] * 12), "громче", None))
     loop.run()
-    assert commands == []
+    assert len(speaker.said) == 1 and speaker.said[0] in loop.cfg.ask_replies
+    assert commands == ["громче"]
+
+
+def test_silence_after_ask_returns_to_idle():
+    loop, commands, speaker, _, states, _ = make_loop(
+        words("аксель", *([None] * 30)))
+    loop.run()
+    assert commands == [] and len(speaker.said) == 1
     assert states[-1] == State.IDLE and State.EXECUTING not in states
 
 
@@ -182,17 +190,17 @@ def test_works_again_after_command():
     assert commands == ["время", "дата"]
 
 
-def test_manual_activation_always_acknowledges():
+def test_manual_activation():
     loop, commands, speaker, beeps, *_ = make_loop(words("громче", None))
     assert loop.activate() == "громче"
-    assert beeps and speaker.said
+    assert beeps and speaker.said == []
 
 
-def test_reply_and_beep_can_be_disabled():
+def test_beep_and_ask_can_be_disabled():
     loop, commands, speaker, beeps, *_ = make_loop(
-        words("аксель", None, "время", None), beep=False, replies=[])
+        words("аксель", *([None] * 30)), beep=False, ask_replies=[])
     loop.run()
-    assert commands == ["время"] and beeps == [] and speaker.said == []
+    assert commands == [] and beeps == [] and speaker.said == []
 
 
 def test_broken_command_does_not_kill_loop():

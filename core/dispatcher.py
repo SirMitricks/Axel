@@ -39,6 +39,8 @@ class Reply:
     text: str
     lang: str  # "ru" или "en" — каким голосом озвучивать
     speech: str | None = None  # что произнести; None — произнести text
+    # True — Axel задал вопрос и ждёт ответа (используется с этапа 4).
+    expects_answer: bool = False
 
     @property
     def to_speak(self) -> str:

@@ -32,20 +32,27 @@ python scripts/silero_voices.py --lang en --range 0 20   # английские 
 Модели Silero распространяются по лицензии CC BY-NC 4.0: для личного
 использования подходят, для коммерческого нет.
 
-### Распознавание команд через Groq (по умолчанию в config.json)
+### Распознавание команд через Yandex SpeechKit (по умолчанию в config.json)
 
-Слово «Аксель» и границы фразы определяет Vosk офлайн. Текст команды
-распознаёт Whisper large-v3-turbo в облаке Groq: он понимает русский
-вместе с английскими названиями («запусти Steam», «открой README.md»).
-В интернет уходит только фраза после слова активации. Без интернета
-или без ключа Axel распознаёт через Vosk.
+Слово «Аксель» и границы фразы определяет Vosk офлайн, текст команды
+распознаёт Yandex SpeechKit. В интернет уходит только фраза после слова
+активации. Без интернета или без ключа Axel распознаёт через Vosk.
+Цена: 0,16 ₽ за запрос длиной до 15 с.
 
-1. Ключ: [console.groq.com](https://console.groq.com) → API Keys → Create API Key.
-2. `setx GROQ_API_KEY "ключ"` и перезапустить PowerShell. Ключ не кладите в config.json и в git.
-3. Проверка скорости: `python scripts/bench_stt.py --groq --models --no-vosk`.
+Ограничение: API v1 распознаёт один язык на запрос (`ru-RU`), поэтому
+английские названия внутри русской фразы, скорее всего, придут
+кириллицей («запусти стим»).
 
-`stt.engine` в config.json: `"groq"`, `"vosk"` или `"whisper"` (локальный
-faster-whisper, на слабом процессоре около 5 с на фразу).
+Ключ:
+1. [console.yandex.cloud](https://console.yandex.cloud): создать платёжный аккаунт (нужна карта) и каталог.
+2. В каталоге: Сервисные аккаунты → Создать, роль `ai.speechkit-stt.user`.
+3. В сервисном аккаунте: Создать новый ключ → API-ключ, область действия `yc.ai.speechkitStt.execute`.
+4. `setx YANDEX_SPEECHKIT_API_KEY "ключ"` и перезапустить PowerShell. Ключ не кладите в config.json и в git.
+5. Проверка: `python scripts/bench_stt.py --yandex --models --no-vosk`.
+
+`stt.engine` в config.json: `"yandex"`, `"groq"` (Whisper в облаке Groq,
+ключ в `GROQ_API_KEY`), `"vosk"` или `"whisper"` (локальный faster-whisper,
+на слабом процессоре около 5 с на фразу).
 
 ## Проверка по шагам
 

@@ -106,6 +106,8 @@ def main() -> None:
     parser.add_argument("--record", type=float, default=0,
                         help="прочитать каждую фразу в микрофон, N секунд на фразу")
     parser.add_argument("--modes", nargs="*", default=["ru", "ru+подсказка", "авто+подсказка"])
+    parser.add_argument("--yandex", action="store_true",
+                        help="замерить Yandex SpeechKit (нужен YANDEX_SPEECHKIT_API_KEY)")
     parser.add_argument("--groq", action="store_true", help="замерить Groq (нужен GROQ_API_KEY)")
     parser.add_argument("--no-vosk", action="store_true")
     parser.add_argument("--no-tts", action="store_true", help="только записи с микрофона")
@@ -139,11 +141,19 @@ def main() -> None:
         out = recognize_wav(model, path)
         print(f"{time.perf_counter() - t:5.2f} с / {wav_seconds(path):.1f} с аудио | {text!r} → {out!r}")
 
+    cloud = []
+    if args.yandex:
+        from core.whisper_stt import YandexTranscriber
+
+        cloud.append(("Yandex SpeechKit v1 (ru-RU)",
+                      YandexTranscriber(os.environ.get("YANDEX_SPEECHKIT_API_KEY", ""))))
     if args.groq:
         from core.whisper_stt import GroqTranscriber
 
-        gt = GroqTranscriber(os.environ.get("GROQ_API_KEY", ""))
-        print("\n=== Groq whisper-large-v3-turbo (язык авто) ===")
+        cloud.append(("Groq whisper-large-v3-turbo (язык авто)",
+                      GroqTranscriber(os.environ.get("GROQ_API_KEY", ""))))
+    for title, gt in cloud:
+        print(f"\n=== {title} ===")
         total = 0.0
         for text, path in samples:
             with wave.open(str(path), "rb") as wf:

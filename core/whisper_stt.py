@@ -14,6 +14,7 @@ main.py работают с ним без изменений.
 * GroqTranscriber — в облаке Groq (whisper-large-v3-turbo), ~1 с, нужен ключ
   в переменной окружения GROQ_API_KEY. В интернет уходит только фраза после
   слова активации. Если сети нет или Groq не ответил, берётся текст Vosk.
+* YandexTranscriber — Yandex SpeechKit (ключ в YANDEX_SPEECHKIT_API_KEY).
 * WhisperTranscriber — локально через faster-whisper
   (pip install -r requirements-whisper.txt), на слабом процессоре медленно.
 """
@@ -190,6 +191,55 @@ class GroqTranscriber:
         return str(result.get("text", "")).strip()
 
 
+YANDEX_URL = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
+YANDEX_DEFAULTS: dict[str, Any] = {
+    "api_key_env": "YANDEX_SPEECHKIT_API_KEY",
+    "lang": "ru-RU",
+    "topic": "general",
+    "timeout": 6.0,
+    "min_peak": 500,
+}
+
+
+class YandexTranscriber:
+    """Синхронное распознавание Yandex SpeechKit (API v1, фраза до 30 с).
+
+    Авторизация API-ключом сервисного аккаунта (роль ai.speechkit-stt.user,
+    область действия ключа yc.ai.speechkitStt.execute). API v1 знает один
+    язык на запрос, поэтому английские названия внутри русской фразы он,
+    скорее всего, запишет кириллицей («запусти стим»).
+    """
+
+    def __init__(self, api_key: str, lang: str = "ru-RU", topic: str = "general",
+                 timeout: float = 6.0, session=None):
+        if not api_key:
+            raise ValueError("нет ключа SpeechKit")
+        self.lang = lang
+        self.topic = topic
+        self.timeout = timeout
+        if session is None:
+            import requests
+
+            session = requests.Session()
+        self._session = session
+        self._session.headers["Authorization"] = f"Api-Key {api_key}"
+        self.last_language: Optional[str] = lang.split("-")[0]
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:
+        params = {"lang": self.lang, "topic": self.topic, "format": "lpcm",
+                  "sampleRateHertz": str(sample_rate), "profanityFilter": "false"}
+        t = time.perf_counter()
+        resp = self._session.post(YANDEX_URL, params=params, data=pcm, timeout=self.timeout)
+        if resp.status_code >= 400:
+            try:
+                detail = resp.json()
+            except Exception:
+                detail = resp.text
+            raise RuntimeError(f"SpeechKit HTTP {resp.status_code}: {detail}")
+        log.debug("SpeechKit: %.2f с", time.perf_counter() - t)
+        return str(resp.json().get("result", "")).strip()
+
+
 class WhisperRecognizer(Recognizer):
     """Vosk находит границы фразы, Whisper распознаёт её текст."""
 
@@ -246,13 +296,22 @@ class WhisperRecognizer(Recognizer):
 def make_recognizer(cfg: dict, vosk_model, root: Optional[Path] = None) -> Recognizer:
     """Распознаватель команд по config.json.
 
-    stt.engine: "vosk" — только Vosk; "groq" — текст фразы через Groq;
+    stt.engine: "vosk" — только Vosk; "yandex" — текст фразы через SpeechKit;
+    "groq" — через Groq;
     "whisper" — локальный faster-whisper. Если выбранный вариант недоступен
     (нет ключа, пакета, модели), используется Vosk.
     """
     sample_rate = cfg["audio"]["sample_rate"]
     stt = cfg.get("stt") or {}
     engine = str(stt.get("engine", "vosk")).lower()
+    if engine == "yandex":
+        y = {**YANDEX_DEFAULTS, **(stt.get("yandex") or {})}
+        key = os.environ.get(y["api_key_env"], "").strip()
+        if not key:
+            log.warning("нет ключа SpeechKit в переменной %s, распознаю через Vosk", y["api_key_env"])
+            return Recognizer(vosk_model, sample_rate)
+        transcriber = YandexTranscriber(key, lang=y["lang"], topic=y["topic"], timeout=y["timeout"])
+        return WhisperRecognizer(vosk_model, transcriber, sample_rate, min_peak=y["min_peak"])
     if engine == "groq":
         g = {**GROQ_DEFAULTS, **(stt.get("groq") or {})}
         key = os.environ.get(g["api_key_env"], "").strip()

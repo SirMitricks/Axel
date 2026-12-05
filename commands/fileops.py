@@ -1,0 +1,367 @@
+"""Перенос, копирование, переименование и удаление файлов и папок голосом.
+
+«перенеси папку курсовая с рабочего стола на флешку»
+«скопируй файл бюджет из загрузок на диск эн»
+«переименуй файл курсовая в диплом»
+«удали ярлык телеграм с рабочего стола» (в корзину)
+
+Перед каждым действием Axel говорит, что и куда, и ждёт «да».
+Если похожих файлов несколько или флешек несколько — спрашивает какой.
+Если на месте уже есть файл с таким именем — спрашивает: заменить,
+оставить оба или отменить (решения Nita).
+"""
+from __future__ import annotations
+
+import difflib
+import shutil
+import sys
+from pathlib import Path
+
+from commands import drives, folders
+from commands.files import DRIVE_LETTERS
+from commands.phrases import say
+from core.context import CONTEXT, NO_WORDS, Choice
+
+VERBS = {
+    "move": ("перенес", "перемест", "перетащ", "move"),
+    "copy": ("скопир", "копир", "copy"),
+    "rename": ("переимен", "rename"),
+    "delete": ("удал", "delete", "remove", "trash"),
+}
+KIND_WORDS = {
+    "папку": "dir", "папка": "dir", "папки": "dir", "folder": "dir", "directory": "dir",
+    "файл": "file", "file": "file", "ярлык": "link", "shortcut": "link",
+    "документ": ".docx", "document": ".docx", "таблицу": ".xlsx", "spreadsheet": ".xlsx",
+    "презентацию": ".pptx", "presentation": ".pptx",
+}
+PREPS_FROM = {"с", "со", "из", "from", "отсюда"}
+PREPS_TO = {"на", "в", "во", "to", "into", "onto", "сюда", "туда", "as"}
+FILLERS = {"мне", "пожалуйста", "the", "my", "a", "please", "это", "этот", "эту"}
+ORDINALS = [
+    ("первый", "первую", "первая", "первое", "первой", "один", "одну", "first", "one", "1"),
+    ("второй", "вторую", "вторая", "второе", "два", "две", "second", "two", "2"),
+    ("третий", "третью", "третья", "третье", "три", "third", "three", "3"),
+    ("четвертый", "четвертую", "четвертая", "четыре", "fourth", "four", "4"),
+    ("пятый", "пятую", "пятая", "пять", "fifth", "five", "5"),
+]
+REPLACE_WORDS = ("замени", "заменить", "заменяй", "замена", "перезапиши", "перезаписать",
+                 "replace", "overwrite")
+BOTH_WORDS = ("оба", "обе", "оставь оба", "оставь обе", "оставить оба", "сохрани оба",
+              "сохранить оба", "оба оставь", "both", "keep both")
+CANCEL_WORDS = NO_WORDS + ("отмена", "отменить", "ничего", "оставь как есть", "не заменяй", "skip")
+FLASH = "flash"
+
+
+def _norm(s: str) -> str:
+    return s.lower().replace("ё", "е")
+
+
+_TRANSLIT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ж": "zh", "з": "z",
+             "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p",
+             "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch",
+             "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya"}
+
+
+def translit(s: str) -> str:
+    """«телеграм» → «telegram»: Vosk пишет кириллицей, а файл может называться латиницей."""
+    return "".join(_TRANSLIT.get(ch, ch) for ch in s)
+
+
+# ---------- разбор фразы ----------
+
+def detect_verb(words: list[str]) -> tuple[str | None, int]:
+    for i, w in enumerate(words):
+        for op, stems in VERBS.items():
+            if any(w.startswith(s) for s in stems):
+                return op, i
+    return None, -1
+
+
+def parse(text: str) -> dict:
+    """→ {op, kind, name, src, dst} (src/dst — списки слов после предлога)."""
+    words = text.split()
+    op, vi = detect_verb(words)
+    rest = [w for w in words[vi + 1:] if w not in FILLERS]
+    kind = None
+    if rest and rest[0] in KIND_WORDS:
+        kind = KIND_WORDS[rest[0]]
+        rest = rest[1:]
+    name, segments, cur = [], [], None
+    for w in rest:
+        if w in PREPS_FROM or w in PREPS_TO:
+            cur = ("from" if w in PREPS_FROM else "to", [w])
+            segments.append(cur)
+        elif cur is None:
+            name.append(w)
+        else:
+            cur[1].append(w)
+    src = next((seg for d, seg in segments if d == "from"), None)
+    dst_segments = [seg for d, seg in segments if d == "to"]
+    new_name = None
+    if op == "rename" and dst_segments:
+        last = dst_segments.pop()
+        new_name = " ".join(last[1:]) or None
+        if new_name:
+            new_name = new_name[0].upper() + new_name[1:]
+        # «переименуй курсовая на рабочем столе в диплом»: «на рабочем столе» — это где лежит
+        if src is None and dst_segments:
+            src = dst_segments.pop()
+    dst = dst_segments[-1] if dst_segments else None
+    if op == "delete" and dst and src is None:  # «удали файл на рабочем столе»
+        src, dst = dst, None
+    return {"op": op, "kind": kind, "name": " ".join(name), "src": src, "dst": dst,
+            "new_name": new_name}
+
+
+def resolve_place(segment: list[str] | None):
+    """Слова места («с рабочего стола», «на флешку», «на диск эн», «в папку курсовые»)
+    → Path, FLASH или None."""
+    if not segment:
+        return None
+    text = " ".join(segment)
+    words = segment
+    if any(w.startswith(("флешк", "flash", "usb")) for w in words):
+        return FLASH
+    for i, w in enumerate(words):
+        if w.startswith(("диск", "drive", "disk")) and i + 1 < len(words):
+            token = words[i + 1]
+            letter = DRIVE_LETTERS.get(token) or (token.upper() if len(token) == 1 and token.isascii() else None)
+            if letter:
+                return Path(f"{letter}:\\")
+    if words[0] in ("сюда", "туда", "отсюда") or any(w in ("эту", "этой", "этого", "here", "there", "this")
+                                                     for w in words):
+        return CONTEXT.last_folder or folders.known_folder("desktop")
+    sub = folders.extract_subfolder(f"папку {' '.join(words[2:])}") if len(words) > 2 and \
+        words[1].startswith(("папк", "folder")) else None
+    if sub:
+        for root in [CONTEXT.last_folder, folders.known_folder("desktop")]:
+            if root and (root / sub).is_dir():
+                return root / sub
+        return (CONTEXT.last_folder or folders.known_folder("desktop")) / sub
+    stems = {"desktop": ("рабоч", "desktop"), "downloads": ("загруз", "downloads"),
+             "documents": ("документы", "документов", "документах", "documents"),
+             "pictures": ("изображени", "картинк", "pictures"), "music": ("музык", "music"),
+             "videos": ("видео", "videos")}
+    for key, st in stems.items():
+        if any(w.startswith(s) for s in st for w in words):
+            return folders.known_folder(key)
+    return None
+
+
+# ---------- поиск файла ----------
+
+def _matches_kind(p: Path, kind: str | None) -> bool:
+    if kind is None:
+        return True
+    if kind == "dir":
+        return p.is_dir()
+    if kind == "file":
+        return p.is_file()
+    if kind == "link":
+        return p.suffix.lower() in (".lnk", ".url")
+    return p.suffix.lower() == kind
+
+
+def _word_match(fw: str, sw: str) -> bool:
+    # «курсовую» ~ «курсовая»: сравниваем без окончания
+    return sw.startswith(fw) or (len(fw) >= 5 and sw.startswith(fw[:-2]))
+
+
+def _hits(frag: str, stem: str) -> bool:
+    return stem.startswith(frag) or all(any(_word_match(fw, sw) for sw in stem.split())
+                                        for fw in frag.split())
+
+
+def find_items(folder: Path, fragment: str, kind: str | None) -> list[Path]:
+    if not folder or not folder.is_dir() or not fragment:
+        return []
+    items = [p for p in folder.iterdir() if _matches_kind(p, kind)]
+    frag = _norm(fragment)
+    stems = {p: _norm(p.stem if p.is_file() else p.name) for p in items}
+    if not frag.isascii() and not any(_hits(frag, s) for s in stems.values()):
+        frag = translit(frag)  # ищем латиницей, если кириллицей ничего нет
+    exact = [p for p, s in stems.items() if s == frag or _norm(p.name) == frag]
+    if exact:
+        return exact
+    partial = [p for p, s in stems.items() if _hits(frag, s)]
+    if partial:
+        return sorted(partial, key=lambda p: p.name)
+    close = difflib.get_close_matches(frag, list(stems.values()), n=5, cutoff=0.7)
+    return sorted([p for p, s in stems.items() if s in close], key=lambda p: p.name)
+
+
+def _search_roots(src) -> list[Path]:
+    if isinstance(src, Path):
+        return [src]
+    roots = []
+    for r in (CONTEXT.last_folder, folders.known_folder("desktop")):
+        if r and r not in roots:
+            roots.append(r)
+    return roots
+
+
+# ---------- корзина ----------
+
+def _recycle(path: Path) -> None:
+    """Удалить в корзину (Windows). Восстановить можно из корзины."""
+    if sys.platform != "win32":
+        raise OSError("корзина есть только в Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT),
+                    ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
+                    ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT = 3, 0x40, 0x10, 0x4
+    op = SHFILEOPSTRUCTW(None, FO_DELETE, str(path) + "\0", None,
+                         FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT, False, None, None)
+    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)):
+        raise OSError(f"не удалось отправить в корзину: {path.name}")
+
+
+# ---------- выполнение ----------
+
+def _unique(target: Path) -> Path:
+    stem, suffix = (target.stem, target.suffix) if not target.is_dir() else (target.name, "")
+    n = 2
+    candidate = target
+    while candidate.exists():
+        candidate = target.with_name(f"{stem} ({n}){suffix}")
+        n += 1
+    return candidate
+
+
+def _transfer(op: str, item: Path, target: Path) -> None:
+    if op == "move" or op == "rename":
+        shutil.move(str(item), str(target))
+    elif item.is_dir():
+        shutil.copytree(item, target)
+    else:
+        shutil.copy2(item, target)
+
+
+def _ask_on_clash(op: str, item: Path, target: Path, lang: str) -> str:
+    """На месте уже есть такое имя: заменить / оставить оба / отменить."""
+    def replace() -> str:
+        _recycle(target)  # старый — в корзину, а не насовсем
+        return _do(op, item, target, lang)
+
+    def both() -> str:
+        return _do(op, item, _unique(target), lang)
+
+    def cancel() -> str:
+        return say("op_cancelled", lang)
+
+    CONTEXT.ask_choice([Choice(REPLACE_WORDS, replace), Choice(BOTH_WORDS, both),
+                        Choice(CANCEL_WORDS, cancel)], lang)
+    return say("ask_clash", lang, name=target.name, where=folders.place_phrase(target.parent, "to", lang)
+               .split(" ", 1)[-1])
+
+
+def _do(op: str, item: Path, target: Path, lang: str) -> str:
+    _transfer(op, item, target)
+    CONTEXT.remember(op, file=target if target.is_file() else None,
+                     folder=target if target.is_dir() else None, source=str(item))
+    key = {"move": "moved", "copy": "copied", "rename": "renamed"}[op]
+    return say(key, lang, what=item.name, new=target.name,
+               dst=folders.place_phrase(target.parent, "to", lang))
+
+
+def _execute(op: str, item: Path, dest_dir: Path | None, new_name: str | None, lang: str) -> str:
+    if op == "delete":
+        _recycle(item)
+        CONTEXT.remember("delete", folder=item.parent, source=str(item))
+        return say("deleted", lang, what=item.name)
+    if op == "rename":
+        name = new_name
+        if item.is_file() and not Path(name).suffix:
+            name += item.suffix
+        target = item.with_name(name)
+    else:
+        target = dest_dir / item.name
+    if target.exists():
+        return _ask_on_clash(op, item, target, lang)
+    return _do(op, item, target, lang)
+
+
+def _confirm(op: str, item: Path, dest_dir: Path | None, new_name: str | None, lang: str) -> str:
+    src_phrase = folders.place_phrase(item.parent, "from", lang)
+    if op == "delete":
+        question = say("confirm_delete", lang, what=item.name, src=src_phrase)
+    elif op == "rename":
+        question = say("confirm_rename", lang, what=item.name, new=new_name)
+    else:
+        if dest_dir == item.parent:
+            return say("same_place", lang)
+        question = say("confirm_" + op, lang, what=item.name, src=src_phrase,
+                       dst=folders.place_phrase(dest_dir, "to", lang))
+    CONTEXT.ask(lambda: _execute(op, item, dest_dir, new_name, lang),
+                lambda: say("op_cancelled", lang), lang)
+    return question
+
+
+def _with_dest(op: str, item: Path, dst, new_name: str | None, lang: str) -> str:
+    """Выбрали файл; теперь выясняем, куда (флешка может потребовать вопроса)."""
+    if op in ("delete", "rename"):
+        return _confirm(op, item, None, new_name, lang)
+    if dst == FLASH:
+        flashes = drives.removable_drives()
+        if not flashes:
+            return say("no_flash", lang)
+        if len(flashes) == 1:
+            return _confirm(op, item, flashes[0].path, new_name, lang)
+        choices = []
+        for i, d in enumerate(flashes):
+            words = [d.letter.lower()] + [k for k, v in DRIVE_LETTERS.items() if v == d.letter]
+            if d.label:
+                words.append(_norm(d.label))
+            if i < len(ORDINALS):
+                words += ORDINALS[i]
+            choices.append(Choice(tuple(words), lambda d=d: _confirm(op, item, d.path, new_name, lang)))
+        choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
+        CONTEXT.ask_choice(choices, lang)
+        names = ", ".join(f"{d.letter}" + (f" ({d.label})" if d.label else "") for d in flashes)
+        return say("which_flash", lang, options=names)
+    if dst is None:
+        return say("op_where", lang)
+    if not dst.exists():
+        return say("folder_not_found", lang, folder=str(dst))
+    return _confirm(op, item, dst, new_name, lang)
+
+
+def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
+    p = parse(text)
+    op = p["op"]
+    if op is None or not p["name"]:
+        return say("op_what", lang)
+    if op == "rename" and not p["new_name"]:
+        return say("rename_how", lang)
+    src = resolve_place(p["src"])
+    dst = resolve_place(p["dst"])
+    if src == FLASH:
+        flashes = drives.removable_drives()
+        src = flashes[0].path if len(flashes) == 1 else None
+        if src is None:
+            return say("no_flash", lang) if not flashes else say("which_flash_src", lang)
+    items: list[Path] = []
+    for root in _search_roots(src):
+        items = find_items(root, p["name"], p["kind"])
+        if items:
+            break
+    if not items:
+        where = folders.place_phrase(src, "in", lang) if isinstance(src, Path) else ""
+        return say("item_not_found", lang, name=p["name"], where=where).replace("  ", " ").strip()
+    if len(items) == 1:
+        return _with_dest(op, items[0], dst, p["new_name"], lang)
+    items = items[:len(ORDINALS)]
+    choices = []
+    for i, item in enumerate(items):
+        own = _norm(item.stem if item.is_file() else item.name)
+        choices.append(Choice(ORDINALS[i] + (own,),
+                              lambda item=item: _with_dest(op, item, dst, p["new_name"], lang)))
+    choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
+    CONTEXT.ask_choice(choices, lang)
+    return say("which_item", lang, options=", ".join(f"{i + 1}: {it.name}" for i, it in enumerate(items)))

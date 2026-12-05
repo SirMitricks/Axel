@@ -63,7 +63,7 @@ DEFAULT_APPS: dict[str, dict] = {
     "claude": {
         "title": "Claude",
         "title_en": "Claude",
-        "names": ["клод", "клауд", "клоуд", "claude"],
+        "names": ["клод", "клауд", "клоуд", "клод код", "клауд код", "claude", "claude code"],
         "launch": [r"%LOCALAPPDATA%\AnthropicClaude\claude.exe"],
         "shortcut": "Claude",
         "process": "claude.exe",

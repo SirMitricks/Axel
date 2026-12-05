@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from commands import apps, files, folders, info, web
+from commands import apps, extras, fileops, files, folders, info, web
 from commands.phrases import say
 from core.context import CONTEXT
 
@@ -104,7 +104,18 @@ CLOSE_EN = ("close", "quit", "exit", "kill")
 
 INTENTS: dict[str, list[Intent]] = {
     "ru": [
+        Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
+                           ("переимен",), ("удал",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
+        Intent("timer_cancel", [("отмен", "таймер"), ("выключ", "таймер"), ("останов", "таймер")],
+               extras.cancel_timer),
+        Intent("timer_left", [("сколько", "остал"), ("скольк", "таймер")], extras.timer_left),
+        Intent("timer", [("таймер",), ("засек",)], extras.set_timer),
+        Intent("coin", [("монет",), ("орел", "решк")], extras.coin),
+        Intent("dice", [("кубик",), ("кост",)], extras.dice),
+        Intent("random", [("случайн",), ("рандом",)], extras.random_number),
+        Intent("abilities", [("что", "умеешь"), ("что", "можешь"), ("помощ",), ("команд",)],
+               extras.abilities),
         Intent("close_app", [(v,) for v in CLOSE_RU], apps.close_app),
         Intent("open_site", [("сайт",)], web.open_site),
         Intent("open_last_file", [(v, w) for v in OPEN_RU for w in ("его", "ее", "её", "этот", "последн")],
@@ -122,7 +133,17 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("greeting", [("привет",), ("здравств",), ("добрый",), ("доброе",)], _greeting),
     ],
     "en": [
+        Intent("file_op", [("move",), ("copy",), ("rename",), ("delete",), ("remove",), ("trash",)],
+               fileops.file_op, exact=True),
         Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file),
+        Intent("timer_cancel", [("cancel", "timer"), ("stop", "timer")], extras.cancel_timer, exact=True),
+        Intent("timer_left", [("how", "much", "left"), ("how", "long", "left"), ("time", "left")],
+               extras.timer_left, exact=True),
+        Intent("timer", [("timer",)], extras.set_timer, exact=True),
+        Intent("coin", [("coin",), ("heads", "tails")], extras.coin, exact=True),
+        Intent("dice", [("dice",), ("die",)], extras.dice, exact=True),
+        Intent("random", [("random",)], extras.random_number, exact=True),
+        Intent("abilities", [("what", "can", "you", "do"), ("help",)], extras.abilities, exact=True),
         Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app),
         Intent("open_site", [("site",), ("website",)], web.open_site),
         Intent("open_last_file", [(v, w) for v in OPEN_EN for w in ("it", "last")],
@@ -168,26 +189,6 @@ def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
         return Reply(say("error", lang, error=str(exc)), lang)
 
 
-YES_WORDS = {"да", "ага", "конечно", "заменяй", "замени", "заменить", "давай", "можно", "угу",
-             "yes", "yeah", "yep", "sure", "replace", "ok", "okay"}
-NO_WORDS = {"нет", "не", "неа", "не надо", "отмена", "отмени", "оставь", "не заменяй",
-            "no", "nope", "cancel", "keep"}
-
-
-def _answer(text: str, alt: dict[str, str]) -> str | None:
-    """«да» / «нет» на вопрос Axel (по русскому или английскому тексту)."""
-    for raw, lang in ((text, "ru"), (alt.get("en", ""), "en")):
-        clean = normalize(raw, lang)
-        if not clean:
-            continue
-        words = clean.split()
-        if clean in NO_WORDS or words[0] in NO_WORDS:
-            return "no"
-        if clean in YES_WORDS or words[0] in YES_WORDS:
-            return "yes"
-    return None
-
-
 def respond(text: str, alt: dict[str, str] | None = None) -> Reply:
     return _finish(_respond(text, alt))
 
@@ -197,10 +198,13 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
     pending = CONTEXT.pending
     if pending is not None:
         CONTEXT.pending = None
-        answer = _answer(text, alt)
-        if answer is not None:
-            handler = pending.on_yes if answer == "yes" else pending.on_no
-            return _finish(Reply(handler(), pending.lang))
+        for raw, lang in ((text, "ru"), (alt.get("en", ""), "en")):
+            choice = pending.match(normalize(raw, lang)) if raw else None
+            if choice is not None:
+                try:
+                    return Reply(choice.handler(), pending.lang)
+                except Exception as exc:
+                    return Reply(say("error", pending.lang, error=str(exc)), pending.lang)
         # не ответ на вопрос — считаем новой командой
     names = normalize(alt["names"], "en") if alt.get("names") else ""
     en_text = normalize(alt["en"], "en") if alt.get("en") else ""
@@ -220,6 +224,17 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
 def _finish(reply: Reply) -> Reply:
     reply.expects_answer = CONTEXT.pending is not None
     return reply
+
+
+def set_notifier(fn: Callable[[Reply], None]) -> None:
+    """main.py: как сообщить о событии без команды (таймер сработал).
+
+    fn получает Reply и должна его показать и озвучить.
+    """
+    def notify(text: str, lang: str) -> None:
+        clean = text.replace("+", "")
+        fn(Reply(clean, lang, text if "+" in text else None))
+    extras.set_notify(notify)
 
 
 def handle(text: str, alt: dict[str, str] | None = None) -> str:

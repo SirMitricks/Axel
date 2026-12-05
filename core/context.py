@@ -18,16 +18,39 @@ LOG_PATH = Path(__file__).resolve().parent.parent / "logs" / "actions.jsonl"
 HISTORY_LIMIT = 50
 
 
+YES_WORDS = ("да", "ага", "конечно", "давай", "можно", "угу", "верно", "подтверждаю",
+             "yes", "yeah", "yep", "sure", "ok", "okay", "go ahead", "do it")
+NO_WORDS = ("нет", "неа", "не надо", "не нужно", "отмена", "отмени", "стоп", "не", "no", "nope",
+            "cancel", "stop", "don't")
+
+
+@dataclass
+class Choice:
+    """Один вариант ответа: слова/фразы, которые его выбирают, и что сделать."""
+    words: tuple[str, ...]
+    handler: Callable[[], str]
+
+
 @dataclass
 class Pending:
-    """Вопрос, на который Axel ждёт ответа («Заменить файл?»).
+    """Вопрос, на который Axel ждёт ответа («Заменить файл?», «Какую флешку?»).
 
-    on_yes / on_no возвращают фразу ответа. Если пользователь сказал что-то
+    Каждый вариант возвращает фразу ответа. Если пользователь сказал что-то
     другое, вопрос снимается и фраза обрабатывается как обычная команда.
     """
-    on_yes: Callable[[], str]
-    on_no: Callable[[], str]
+    choices: list[Choice]
     lang: str = "ru"
+
+    def match(self, text: str) -> Choice | None:
+        """Ищем самую длинную совпавшую фразу среди всех вариантов
+        («не заменяй» важнее, чем «заменяй»)."""
+        padded = f" {text} "
+        best, best_len = None, 0
+        for choice in self.choices:
+            for w in choice.words:
+                if f" {w} " in padded and len(w) > best_len:
+                    best, best_len = choice, len(w)
+        return best
 
 
 @dataclass
@@ -39,7 +62,12 @@ class Context:
     pending: Pending | None = None
 
     def ask(self, on_yes: Callable[[], str], on_no: Callable[[], str], lang: str = "ru") -> None:
-        self.pending = Pending(on_yes, on_no, lang)
+        """Вопрос «да / нет»."""
+        self.pending = Pending([Choice(YES_WORDS, on_yes), Choice(NO_WORDS, on_no)], lang)
+
+    def ask_choice(self, choices: list[Choice], lang: str = "ru") -> None:
+        """Вопрос с несколькими вариантами («первый, второй…», «заменить / оба / отмена»)."""
+        self.pending = Pending(choices, lang)
 
     def remember(self, action: str, *, folder: Path | None = None, file: Path | None = None,
                  **extra) -> None:

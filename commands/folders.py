@@ -132,3 +132,42 @@ def open_last_file(text: str, lang: str = "ru", alt_texts: list[str] | None = No
     _open_in_explorer(path)
     CONTEXT.remember("open_file", file=path)
     return say("file_opened", lang, name=path.name)
+
+
+# Как сказать о месте с предлогом: (откуда, куда) на русском и английском.
+# (откуда, куда, где) на русском и английском.
+_PLACE_FORMS = {
+    "desktop": (("с рабочего стола", "на рабочий стол", "на рабочем столе"),
+                ("from the desktop", "to the desktop", "on the desktop")),
+    "downloads": (("из загрузок", "в загрузки", "в загрузках"), ("from Downloads", "to Downloads", "in Downloads")),
+    "documents": (("из документов", "в документы", "в документах"),
+                  ("from Documents", "to Documents", "in Documents")),
+    "pictures": (("из изображений", "в изображения", "в изображениях"),
+                 ("from Pictures", "to Pictures", "in Pictures")),
+    "music": (("из музыки", "в музыку", "в музыке"), ("from Music", "to Music", "in Music")),
+    "videos": (("из видео", "в видео", "в видео"), ("from Videos", "to Videos", "in Videos")),
+}
+
+
+def place_phrase(path: Path, direction: str, lang: str = "ru") -> str:
+    """direction: from / to / in.
+    place_phrase(desktop, "from") → «с рабочего стола»; флешка → «на флешку E»."""
+    i = {"from": 0, "to": 1, "in": 2}[direction]
+    for key, (ru, en) in _PLACE_FORMS.items():
+        if path == known_folder(key):
+            return (en if lang == "en" else ru)[i]
+    from commands import drives
+    flash = next((d for d in drives.removable_drives() if d.path == path), None)
+    en_prep = ("from", "to", "on")[i]
+    if flash:
+        if lang == "en":
+            return f"{en_prep} flash drive {flash.letter}"
+        return f"{('с флешки', 'на флешку', 'на флешке')[i]} {flash.letter}"
+    if path.parent == path:  # корень диска
+        letter = str(path)[0].upper()
+        if lang == "en":
+            return f"{en_prep} drive {letter}"
+        return f"{('с диска', 'на диск', 'на диске')[i]} {letter}"
+    if lang == "en":
+        return f"{('from', 'to', 'in')[i]} {path.name or path}"
+    return f"{('из папки', 'в папку', 'в папке')[i]} {path.name or path}"

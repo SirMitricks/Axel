@@ -187,3 +187,45 @@ def test_where_question_other_command_cancels(env):
     respond("скопируй файл тест")
     reply = respond("подбрось монетку")
     assert "ор" in reply.text.lower() or "решк" in reply.text.lower()
+
+
+@pytest.mark.parametrize("phrase", [
+    "открой файл ридми", "открой файл ридми точка мд", "открой файл рид ми точка эм дэ",
+    "открой ридми", "открой файл readme.md", "открой файл ридми мд",
+])
+def test_open_readme_by_voice(env, phrase, monkeypatch):
+    (env["desk"] / "README.md").write_text("x")
+    (env["desk"] / "notes.txt").write_text("x")
+    opened = []
+    monkeypatch.setattr(folders, "_open_in_explorer", lambda p: opened.append(p.name))
+    respond(phrase)
+    assert opened == ["README.md"], phrase
+
+
+def test_open_file_in_subfolder_and_place(env, monkeypatch):
+    (env["down"] / "Проекты").mkdir()
+    (env["down"] / "Проекты" / "Отчет.pdf").write_text("x")
+    opened = []
+    monkeypatch.setattr(folders, "_open_in_explorer", lambda p: opened.append(p.name))
+    respond("открой файл отчет пдф в загрузках")
+    assert opened == ["Отчет.pdf"]
+
+
+def test_open_file_several_asks(env):
+    (env["desk"] / "Отчет.docx").write_text("x")
+    (env["desk"] / "Отчет.pdf").write_text("x")
+    reply = respond("открой файл отчет")
+    assert reply.expects_answer and "Отчет.docx" in reply.text and "Отчет.pdf" in reply.text
+
+
+def test_sound_key():
+    assert fileops.sound_key("ридми") == fileops.sound_key("README")
+    assert fileops.sound_key("телеграм") == fileops.sound_key("Telegram")
+
+
+def test_open_this_file_is_last(env, monkeypatch):
+    opened = []
+    monkeypatch.setattr(folders, "_open_in_explorer", lambda p: opened.append(p.name))
+    respond("создай текстовый файл с названием план")
+    respond("открой этот файл")
+    assert opened == ["План.txt"]

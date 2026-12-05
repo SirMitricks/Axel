@@ -191,9 +191,13 @@ def open_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) ->
     app = _pick(text, alt_texts)
     if app is None:
         # Программы с таким именем нет, а сайт есть — открываем сайт.
-        from commands import web
+        from commands import fileops, web
         if web.pick_site(text, alt_texts):
             return web.open_site(text, lang, alt_texts)
+        # «открой ридми» — может, это файл
+        found = fileops.open_file(text, lang, alt_texts, quiet=True)
+        if found is not None:
+            return found
         return say("unknown_app", lang)
     if _launch(app):
         return say("open_app", lang, title=_title(app, lang))

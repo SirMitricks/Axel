@@ -121,6 +121,8 @@ INTENTS: dict[str, list[Intent]] = {
                extras.abilities),
         Intent("close_app", [(v,) for v in CLOSE_RU], apps.close_app),
         Intent("open_site", [("сайт",)], web.open_site),
+        Intent("open_file", [("откр", "файл"), ("откр", "=документ"), ("найди", "файл"),
+                             ("покажи", "файл"), ("откр", "точка")], fileops.open_file),
         Intent("open_last_file", [(v, w) for v in OPEN_RU for w in ("его", "ее", "её", "этот", "последн")],
                folders.open_last_file),
         # Папки — только с «открой»: «включи музыку» оставляем будущему плееру.
@@ -153,6 +155,8 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("open_site", [("site",), ("website",)], web.open_site),
         Intent("open_last_file", [(v, w) for v in OPEN_EN for w in ("it", "last")],
                folders.open_last_file, exact=True),
+        Intent("open_file", [("open", "file"), ("open", "dot"), ("find", "file")], fileops.open_file,
+               exact=True),
         Intent("open_folder", [(v, w) for v in OPEN_EN for w in
                                ("downloads", "documents", "desktop", "drive", "folder",
                                 "pictures", "music", "videos")], folders.open_folder, exact=True),

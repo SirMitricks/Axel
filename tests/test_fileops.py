@@ -229,3 +229,59 @@ def test_open_this_file_is_last(env, monkeypatch):
     respond("создай текстовый файл с названием план")
     respond("открой этот файл")
     assert opened == ["План.txt"]
+
+
+# ---- по логу Nita 21:06–21:12 ----
+
+@pytest.mark.parametrize("phrase", ["открой диск", "открой диск це", "открой диска"])
+def test_disk_never_opens_discord(env, monkeypatch, phrase):
+    from commands import apps
+    launched = []
+    monkeypatch.setattr(apps, "_launch", lambda app: launched.append(app["process"]) or True)
+    monkeypatch.setattr(drives, "list_drives", lambda: [drives.Drive("C", "", False)])
+    respond(phrase)
+    assert launched == []
+
+
+def test_open_folder_found_anywhere(env, monkeypatch):
+    (env["desk"] / "TNV").mkdir()
+    opened = []
+    monkeypatch.setattr(folders, "_open_in_explorer", lambda p: opened.append(p.name))
+    respond("открой загрузки")
+    respond("открой папку тнв")
+    assert opened == ["Downloads", "TNV"]
+
+
+def test_move_it_uses_last_file(env):
+    respond("создай документ ворд с названием кент")
+    reply = respond("перенеси его на флэшку")
+    assert reply.expects_answer and "Кент.docx" in reply.text
+    respond("да")
+    assert (env["flash"] / "Кент.docx").exists()
+
+
+@pytest.mark.parametrize("phrase", ["удалить фэйл кент", "вдали файлов кент", "удали файл кент"])
+def test_delete_word_forms(env, phrase):
+    (env["desk"] / "Кент.docx").write_text("x")
+    reply = respond(phrase)
+    assert reply.expects_answer and "Кент.docx" in reply.text, reply.text
+
+
+def test_ritme_finds_readme(env, monkeypatch):
+    (env["desk"] / "README.md").write_text("x")
+    opened = []
+    monkeypatch.setattr(folders, "_open_in_explorer", lambda p: opened.append(p.name))
+    respond("открой файл ритме")
+    assert opened == ["README.md"]
+
+
+def test_russian_noise_does_not_become_english_command():
+    reply = respond("на груди устройство он тоже оснащена слушать и запоминать",
+                    {"en": "pupils beautiful talk on pleasures national should use opening night"})
+    assert reply.lang == "ru"
+
+
+def test_not_found_has_no_space_before_comma(env):
+    for _ in range(8):
+        reply = respond("удали файл несуществующий")
+        assert " ," not in reply.text and "  " not in reply.text

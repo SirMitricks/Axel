@@ -26,11 +26,12 @@ VERBS = {
     "move": ("перенес", "перемест", "перетащ", "move"),
     "copy": ("скопир", "копир", "copy"),
     "rename": ("переимен", "перемен", "rename"),
-    "delete": ("удал", "delete", "remove", "trash"),
+    "delete": ("удал", "вдали", "delete", "remove", "trash"),
 }
 KIND_WORDS = {
     "папку": "dir", "папка": "dir", "папки": "dir", "folder": "dir", "directory": "dir",
-    "файл": "file", "file": "file", "ярлык": "link", "shortcut": "link",
+    "файл": "file", "файла": "file", "файлов": "file", "фэйл": "file", "фейл": "file", "файлы": "file",
+    "file": "file", "ярлык": "link", "ярлыки": "link", "shortcut": "link",
     "документ": ".docx", "document": ".docx", "таблицу": ".xlsx", "spreadsheet": ".xlsx",
     "презентацию": ".pptx", "presentation": ".pptx",
 }
@@ -165,7 +166,9 @@ def _matches_kind(p: Path, kind: str | None) -> bool:
 
 
 _SOUND = [("ph", "f"), ("ck", "k"), ("ch", "c"), ("sh", "s"), ("zh", "z"), ("th", "t"),
-          ("ts", "c"), ("x", "ks"), ("q", "k"), ("w", "v"), ("c", "k"), ("y", "i"), ("j", "dz")]
+          ("ts", "c"), ("x", "ks"), ("q", "k"), ("w", "v"), ("c", "k"), ("y", "i"), ("j", "dz"),
+          # звонкие ≈ глухие: Vosk путает «ридми» и «ритме»
+          ("d", "t"), ("b", "p"), ("g", "k"), ("z", "s"), ("v", "f")]
 
 
 def sound_key(s: str) -> str:
@@ -225,6 +228,13 @@ def _search_roots(src) -> list[Path]:
         if r and r not in roots:
             roots.append(r)
     return roots
+
+
+def _tidy(text: str) -> str:
+    """Убрать двойные пробелы и пробел перед запятой, если место пустое."""
+    while "  " in text:
+        text = text.replace("  ", " ")
+    return text.replace(" ,", ",").strip()
 
 
 # ---------- корзина ----------
@@ -375,6 +385,12 @@ def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> 
         return say("rename_how", lang)
     src = resolve_place(p["src"])
     dst = resolve_place(p["dst"])
+    # «перенеси его на флешку» — последний файл или папка, с которыми работали
+    if p["name"] in ("его", "ее", "её", "это", "этот", "эту", "ее же", "it", "this", "that"):
+        last = CONTEXT.last_file if CONTEXT.last_file and CONTEXT.last_file.exists() else None
+        if last is None:
+            return say("no_last_file", lang)
+        return _with_dest(op, last, dst, p["new_name"], lang)
     if src == FLASH:
         flashes = drives.removable_drives()
         src = flashes[0].path if len(flashes) == 1 else None
@@ -387,7 +403,7 @@ def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> 
             break
     if not items:
         where = folders.place_phrase(src, "in", lang) if isinstance(src, Path) else ""
-        return say("item_not_found", lang, name=p["name"], where=where).replace("  ", " ").strip()
+        return _tidy(say("item_not_found", lang, name=p["name"], where=where))
     if len(items) == 1:
         return _with_dest(op, items[0], dst, p["new_name"], lang)
     items = items[:len(ORDINALS)]
@@ -493,8 +509,8 @@ def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, q
             roots.append(r)
     hits = search_file(words, ext, roots)
     if not hits:
-        return None if quiet else say("item_not_found", lang, name=" ".join(words) + (ext or ""),
-                                      where="").strip()
+        return None if quiet else _tidy(say("item_not_found", lang, name=" ".join(words) + (ext or ""),
+                                            where=""))
     if len(hits) == 1:
         return _open(hits[0], lang)
     hits = hits[:len(ORDINALS)]
@@ -502,3 +518,21 @@ def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, q
     choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
     CONTEXT.ask_choice(choices, lang)
     return say("which_item", lang, options=", ".join(f"{i + 1}: {h.name}" for i, h in enumerate(hits)))
+
+
+def find_folder(name: str, extra_roots: list[Path] | None = None) -> Path | None:
+    """Папка по имени: в последней папке, на рабочем столе, в загрузках, документах
+    и в корнях дисков, с подпапками до 2 уровней. Учитывает латиницу по звучанию
+    («тнв» → «TNV»)."""
+    roots: list[Path] = []
+    for r in [*(extra_roots or []), CONTEXT.last_folder, folders.known_folder("desktop"),
+              folders.known_folder("downloads"), folders.known_folder("documents"),
+              *(d.path for d in drives.list_drives() if not d.removable)]:
+        if r and r not in roots and r.exists():
+            roots.append(r)
+    for root in roots:
+        for folder in _walk(root, depth=2 if root.parent != root else 1):
+            hits = [p for p in find_items(folder, name, "dir") if p.is_dir()]
+            if hits:
+                return hits[0]
+    return None

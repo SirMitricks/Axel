@@ -204,6 +204,7 @@ class WakeLoop:
         on_command: Callable[[str, dict], None],
         config: Optional[WakeConfig] = None,
         extra_recognizers: Optional[dict] = None,
+        ask_phrase: Optional[Callable[[], str]] = None,
         on_state: Optional[Callable[[State], None]] = None,
         beep: Callable[[int, int], None] = default_beep,
         clock: Callable[[], float] = time.monotonic,
@@ -215,6 +216,7 @@ class WakeLoop:
         self.speaker = speaker
         self.on_command = on_command
         self.extra = dict(extra_recognizers or {})
+        self._ask_phrase = ask_phrase
         self._alt_parts: dict[str, list[str]] = {}
         self.cfg = config or WakeConfig()
         self.on_state = on_state
@@ -257,9 +259,10 @@ class WakeLoop:
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
 
         text = self._listen_command(chunks)
-        if not text and self.cfg.ask_replies:
+        phrase = self._next_ask_phrase() if not text else ""
+        if phrase:
             # Speaker сам ставит listener на паузу и чистит очередь после речи
-            self.speaker.say(self._rng.choice(self.cfg.ask_replies))
+            self.speaker.say(phrase)
             self._reset_recognizers()
             text = self._listen_command(chunks)
 
@@ -283,6 +286,11 @@ class WakeLoop:
         self.state = state
         if self.on_state:
             self.on_state(state)
+
+    def _next_ask_phrase(self) -> str:
+        if self._ask_phrase is not None:
+            return self._ask_phrase()
+        return self._rng.choice(self.cfg.ask_replies) if self.cfg.ask_replies else ""
 
     def _reset_recognizers(self) -> None:
         self.recognizer.reset()

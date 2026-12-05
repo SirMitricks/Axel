@@ -77,9 +77,18 @@ def find_site(text: str) -> dict | None:
     return None
 
 
-def open_site(text: str, lang: str = "ru", alt_text: str | None = None) -> str:
+def pick_site(text: str, alt_texts: list[str] | None = None) -> dict | None:
+    for candidate in [text, *(alt_texts or [])]:
+        if candidate:
+            site = find_site(candidate)
+            if site is not None:
+                return site
+    return None
+
+
+def open_site(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
     """«открой сайт ютуб» / «open site youtube»."""
-    site = find_site(text) or (find_site(alt_text) if alt_text else None)
+    site = pick_site(text, alt_texts)
     if site is None:
         return say("unknown_site", lang)
     webbrowser.open(site["url"], new=2)

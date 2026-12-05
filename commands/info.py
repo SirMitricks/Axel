@@ -4,6 +4,8 @@ from __future__ import annotations
 import random
 from datetime import datetime
 
+from commands import numwords
+
 MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
           "августа", "сентября", "октября", "ноября", "декабря")
 WEEKDAYS = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
@@ -29,23 +31,39 @@ def plural(n: int, one: str, few: str, many: str) -> str:
     return many
 
 
-def current_time(now: datetime | None = None, lang: str = "ru") -> str:
+def time_reply(now: datetime | None = None, lang: str = "ru") -> tuple[str, str]:
+    """(текст для экрана с цифрами, текст для речи словами)."""
     now = now or datetime.now()
     h, m = now.hour, now.minute
     if lang == "en":
+        prefix = random.choice(TIME_PREFIXES_EN)
         h12 = h % 12 or 12
-        value = f"{h12}:{m:02d} {'AM' if h < 12 else 'PM'}"
-        return random.choice(TIME_PREFIXES_EN) + value
+        text = f"{h12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+        return prefix + text, prefix + numwords.en_time(h, m)
+    prefix = random.choice(TIME_PREFIXES)
     hours = f"{h} {plural(h, 'час', 'часа', 'часов')}"
-    value = f"ровно {hours}" if m == 0 else f"{hours} {m} {plural(m, 'минута', 'минуты', 'минут')}"
-    return random.choice(TIME_PREFIXES) + value
+    text = f"ровно {hours}" if m == 0 else f"{hours} {m} {plural(m, 'минута', 'минуты', 'минут')}"
+    return prefix + text, prefix + numwords.ru_time(h, m)
+
+
+def date_reply(now: datetime | None = None, lang: str = "ru") -> tuple[str, str]:
+    now = now or datetime.now()
+    if lang == "en":
+        prefix = random.choice(DATE_PREFIXES_EN)
+        weekday, month = WEEKDAYS_EN[now.weekday()], MONTHS_EN[now.month - 1]
+        text = f"{weekday}, {month} {now.day}, {now.year}"
+        speech = f"{weekday}, {month} {numwords.en_ordinal(now.day)}, {numwords.en_year(now.year)}"
+        return prefix + text, prefix + speech
+    prefix = random.choice(DATE_PREFIXES)
+    weekday, month = WEEKDAYS[now.weekday()], MONTHS[now.month - 1]
+    text = f"{weekday}, {now.day} {month} {now.year} года"
+    speech = f"{weekday}, {numwords.ru_day(now.day)} {month} {numwords.ru_year_genitive(now.year)} года"
+    return prefix + text, prefix + speech
+
+
+def current_time(now: datetime | None = None, lang: str = "ru") -> str:
+    return time_reply(now, lang)[0]
 
 
 def current_date(now: datetime | None = None, lang: str = "ru") -> str:
-    now = now or datetime.now()
-    if lang == "en":
-        value = f"{WEEKDAYS_EN[now.weekday()]}, {MONTHS_EN[now.month - 1]} {now.day}, {now.year}"
-        return random.choice(DATE_PREFIXES_EN) + value
-    weekday = WEEKDAYS[now.weekday()]
-    value = f"{weekday}, {now.day} {MONTHS[now.month - 1]} {now.year} года"
-    return random.choice(DATE_PREFIXES) + value
+    return date_reply(now, lang)[0]

@@ -1,13 +1,18 @@
 """Разбор распознанной фразы и вызов нужной команды.
 
 Вход: текст от русской модели Vosk ("аксель который час") и, по желанию,
-тексты других моделей: alt={"en": "axel what time is it"}.
-Выход: фраза для голосового ответа (handle) или фраза + язык (respond).
+тексты других моделей: alt={"names": "steam", "en": "axel what time is it"}.
+  names — английская модель с грамматикой только из названий программ и сайтов;
+  en    — свободная английская модель.
+Выход: фраза для голосового ответа (handle) или Reply (respond):
+  text — для экрана (числа цифрами), speech — для синтеза (числа словами),
+  lang — каким голосом озвучивать.
 
 Порядок выбора:
 1. Русская фраза дала намерение — выполняем его и отвечаем по-русски.
    Если это команда про программу или сайт, а названия в русском тексте нет,
-   название ищем в английском тексте.
+   название ищем в alt["names"], потом в alt["en"]. Если программы нет,
+   а сайт с таким названием есть, открываем сайт.
 2. Русская фраза ничего не дала, а английская дала — выполняем английскую
    и отвечаем по-английски.
 3. Ничего не подошло — «не понял» по-русски.
@@ -33,6 +38,11 @@ FILLER_WORDS = ("пожалуйста", "please")
 class Reply:
     text: str
     lang: str  # "ru" или "en" — каким голосом озвучивать
+    speech: str | None = None  # что произнести; None — произнести text
+
+    @property
+    def to_speak(self) -> str:
+        return self.speech or self.text
 
 
 def normalize(text: str, lang: str = "ru") -> str:
@@ -43,8 +53,8 @@ def normalize(text: str, lang: str = "ru") -> str:
     return " ".join(w for w in text.split() if w not in skip)
 
 
-# handler(text, lang, alt_text) -> str
-Handler = Callable[[str, str, "str | None"], str]
+# handler(text, lang, alt_texts) -> str или (текст для экрана, текст для речи)
+Handler = Callable[[str, str, "list[str] | None"], "str | tuple[str, str]"]
 
 
 @dataclass
@@ -54,22 +64,30 @@ class Intent:
     # Достаточно совпадения любого набора. Слово сравнивается по началу (основе).
     patterns: list[tuple[str, ...]]
     handler: Handler
+    # exact=True — слово должно совпасть целиком (чтобы «hi» не ловило «him»).
+    exact: bool = False
+
+    def _has(self, words: list[str], stem: str) -> bool:
+        return stem in words if self.exact else any(w.startswith(stem) for w in words)
 
     def matches(self, words: list[str]) -> bool:
-        return any(all(any(w.startswith(stem) for w in words) for stem in pattern)
-                   for pattern in self.patterns)
+        return any(all(self._has(words, stem) for stem in pattern) for pattern in self.patterns)
 
 
 def _time(_text, lang, _alt):
-    return info.current_time(lang=lang)
+    return info.time_reply(lang=lang)
 
 
 def _date(_text, lang, _alt):
-    return info.current_date(lang=lang)
+    return info.date_reply(lang=lang)
 
 
 def _browser(_text, lang, _alt):
     return web.open_browser(lang=lang)
+
+
+def _greeting(_text, lang, _alt):
+    return say("greeting", lang)
 
 
 # Порядок важен: более конкретные намерения выше.
@@ -86,6 +104,7 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("time", [("котор", "час"), ("сколько", "врем"), ("врем",)], _time),
         Intent("date", [("како", "числ"), ("како", "сегодня", "ден"), ("дат",), ("числ",)], _date),
         Intent("open_app", [(v,) for v in OPEN_RU], apps.open_app),
+        Intent("greeting", [("привет",), ("здравств",), ("добрый",), ("доброе",)], _greeting),
     ],
     "en": [
         Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app),
@@ -94,6 +113,9 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("time", [("what", "time"), ("time",)], _time),
         Intent("date", [("what", "day"), ("what", "date"), ("date",), ("today",)], _date),
         Intent("open_app", [(v,) for v in OPEN_EN], apps.open_app),
+        Intent("greeting", [("hello",), ("hi",), ("hey",), ("good", "morning"),
+                            ("good", "evening"), ("good", "afternoon")], _greeting,
+               exact=True),
     ],
 }
 
@@ -113,25 +135,29 @@ def detect(text: str, lang: str = "ru") -> tuple[Intent | None, str]:
     return None, clean
 
 
-def _run(intent: Intent, text: str, lang: str, alt_text: str | None) -> Reply:
+def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
     try:
-        return Reply(intent.handler(text, lang, alt_text), lang)
+        result = intent.handler(text, lang, alt_texts)
+        if isinstance(result, tuple):
+            return Reply(result[0], lang, result[1])
+        return Reply(result, lang)
     except Exception as exc:  # команда не должна ронять помощника
         return Reply(say("error", lang, error=str(exc)), lang)
 
 
 def respond(text: str, alt: dict[str, str] | None = None) -> Reply:
     alt = alt or {}
-    en_text = normalize(alt["en"], "en") if alt.get("en") else None
+    names = normalize(alt["names"], "en") if alt.get("names") else ""
+    en_text = normalize(alt["en"], "en") if alt.get("en") else ""
 
     intent, clean = detect(text, "ru")
     if intent is not None:
-        return _run(intent, clean, "ru", en_text)
+        return _run(intent, clean, "ru", [t for t in (names, en_text) if t])
 
     if en_text:
         en_intent, _ = detect(en_text, "en")
         if en_intent is not None:
-            return _run(en_intent, en_text, "en", None)
+            return _run(en_intent, en_text, "en", [names] if names else [])
 
     return Reply(say("unknown", "ru"), "ru")
 

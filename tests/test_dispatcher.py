@@ -89,3 +89,42 @@ def test_english_command_answers_in_english(monkeypatch):
     monkeypatch.setattr(apps, "_launch", lambda app: True)
     reply = respond("опен стиль", {"en": "open steam"})
     assert reply.lang == "en" and "Steam" in reply.text
+
+
+def test_names_model_used_before_free_english(monkeypatch):
+    from commands import apps
+    launched = []
+    monkeypatch.setattr(apps, "_launch", lambda app: launched.append(app["process"]) or True)
+    reply = respond("запусти стенок", {"names": "steam", "en": "the push to see him"})
+    assert launched == ["steam.exe"] and reply.lang == "ru"
+
+
+def test_open_app_falls_back_to_site(monkeypatch):
+    from commands import web
+    opened = []
+    monkeypatch.setattr(web.webbrowser, "open", lambda url, **kw: opened.append(url))
+    reply = respond("включи ютуб")
+    assert opened == ["https://www.youtube.com"]
+    assert reply.text in [p.format(title="YouTube") for p in PHRASES["ru"]["open_site"]]
+
+
+@pytest.mark.parametrize("ru,en,lang", [
+    ("привет", "", "ru"),
+    ("здравствуй аксель", "", "ru"),
+    ("хеллоу", "hello axel", "en"),
+    ("хай", "hi", "en"),
+])
+def test_greeting(ru, en, lang):
+    reply = respond(ru, {"en": en})
+    assert reply.lang == lang and reply.text in PHRASES[lang]["greeting"]
+
+
+def test_hi_does_not_match_him():
+    found, _ = detect("the push to see him", "en")
+    assert found is None
+
+
+def test_reply_speech_for_time():
+    reply = respond("который час")
+    assert reply.speech and not any(ch.isdigit() for ch in reply.speech)
+    assert reply.to_speak == reply.speech

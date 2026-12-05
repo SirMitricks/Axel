@@ -342,3 +342,12 @@ def test_engine_from_config_silero_ok(monkeypatch, tmp_path):
     assert isinstance(eng, speaker.FallbackEngine)
     assert isinstance(eng.primary, speaker.SileroEngine)
     assert loaded[0] == tmp_path / "models" / "silero" / "v5_5_ru.pt"
+
+
+def test_silero_reads_numbers_as_words(tmp_path):
+    played, loaded = [], []
+    eng = make_silero(tmp_path, played, loaded)
+    eng.say("Сейчас 20 часов 13 минут")
+    eng.say("It is 3 pm", lang="en")
+    assert eng._models["ru"].calls[0][0] == "Сейчас двадцать часов тринадцать минут"
+    assert eng._models["en"].calls[0][0] == "It is three pm"

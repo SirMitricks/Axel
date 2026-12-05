@@ -4,3 +4,4 @@
 -r requirements.txt
 torch>=2.4
 numpy>=1.26
+num2words>=0.5.13

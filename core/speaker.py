@@ -24,6 +24,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Optional, Protocol
 
+from core.numbers import numbers_to_words
+
 log = logging.getLogger(__name__)
 
 ONECORE_VOICES = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices"
@@ -307,7 +309,9 @@ class SileroEngine:
             return self._models[lang]
 
     def synthesize(self, text: str, lang: str = "ru"):
-        """Текст → аудио (float-тензор/массив от -1 до 1)."""
+        """Текст → аудио (float-тензор/массив от -1 до 1).
+        Цифры заменяются словами: Silero их не произносит."""
+        text = numbers_to_words(text, lang)
         model = self._model(lang)
         audio = model.apply_tts(
             text=text,

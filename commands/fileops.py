@@ -31,13 +31,14 @@ VERBS = {
 KIND_WORDS = {
     "папку": "dir", "папка": "dir", "папки": "dir", "folder": "dir", "directory": "dir",
     "файл": "file", "файла": "file", "файлов": "file", "фэйл": "file", "фейл": "file", "файлы": "file",
-    "file": "file", "ярлык": "link", "ярлыки": "link", "shortcut": "link",
+    "file": "file", "files": "file", "ярлык": "link", "ярлыки": "link", "shortcut": "link",
+    "папки": "dir", "folders": "dir",
     "документ": ".docx", "document": ".docx", "таблицу": ".xlsx", "spreadsheet": ".xlsx",
     "презентацию": ".pptx", "presentation": ".pptx",
 }
 PREPS_FROM = {"с", "со", "из", "from", "отсюда"}
 PREPS_TO = {"на", "в", "во", "to", "into", "onto", "сюда", "туда", "as"}
-FILLERS = {"мне", "пожалуйста", "the", "my", "a", "please", "это", "этот", "эту", "и"}
+FILLERS = {"мне", "пожалуйста", "the", "my", "a", "please", "это", "этот", "эту"}
 ORDINALS = [
     ("первый", "первую", "первая", "первое", "первой", "один", "одну", "first", "one", "1"),
     ("второй", "вторую", "вторая", "второе", "два", "две", "second", "two", "2"),
@@ -85,6 +86,8 @@ def parse(text: str) -> dict:
     words = text.split()
     op, vi = detect_verb(words)
     rest = [w for w in words[vi + 1:] if w not in FILLERS]
+    while rest and rest[0] == "и":  # «переименован и файл …» — «и» от распознавания
+        rest = rest[1:]
     kind = None
     if rest and rest[0] in KIND_WORDS:
         kind = KIND_WORDS[rest[0]]
@@ -396,6 +399,10 @@ def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> 
         src = flashes[0].path if len(flashes) == 1 else None
         if src is None:
             return say("no_flash", lang) if not flashes else say("which_flash_src", lang)
+    import re
+    names = [n.strip() for n in re.split(r"\s+(?:и|and)\s+|,", p["name"]) if n.strip()]
+    if len(names) > 1 and op in ("move", "copy", "delete"):
+        return _multi(op, names, p["kind"], src, dst, lang)
     items: list[Path] = []
     for root in _search_roots(src):
         items = find_items(root, p["name"], p["kind"])
@@ -415,6 +422,66 @@ def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> 
     choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
     CONTEXT.ask_choice(choices, lang)
     return say("which_item", lang, options=", ".join(f"{i + 1}: {it.name}" for i, it in enumerate(items)))
+
+
+# ---------- несколько файлов в одной команде ----------
+
+def _multi(op: str, names: list[str], kind, src, dst, lang: str) -> str:
+    """«удали файлы тест и кент», «перенеси отчет и бюджет на флешку»."""
+    chosen: list[Path] = []
+    for name in names:
+        found: list[Path] = []
+        for root in _search_roots(src):
+            found = find_items(root, name, kind)
+            if found:
+                break
+        if not found:
+            return _tidy(say("item_not_found", lang, name=name, where=""))
+        if len(found) > 1:
+            return say("files_ambiguous", lang, name=name, options=", ".join(f.name for f in found[:5]))
+        chosen.append(found[0])
+    listed = ", ".join(f"«{c.name}»" for c in chosen)
+    if op == "delete":
+        def run() -> str:
+            for c in chosen:
+                _recycle(c)
+                CONTEXT.remember("delete", folder=c.parent, source=str(c))
+            return say("files_done", lang, count=str(len(chosen)), names=listed)
+        CONTEXT.ask(run, lambda: say("op_cancelled", lang), lang)
+        return say("files_confirm_delete", lang, names=listed, count=str(len(chosen)))
+    if dst == FLASH:
+        flashes = drives.removable_drives()
+        if not flashes:
+            return say("no_flash", lang)
+        if len(flashes) > 1:
+            return say("which_flash_src", lang)
+        dst = flashes[0].path
+    if dst is None:
+        return say("op_where", lang)
+    dst_phrase = folders.place_phrase(dst, "to", lang)
+
+    def run_all(on_clash: str | None = None) -> str:
+        clashes = [c for c in chosen if (dst / c.name).exists()]
+        if clashes and on_clash is None:
+            CONTEXT.ask_choice([
+                Choice(REPLACE_WORDS, lambda: run_all("replace")),
+                Choice(BOTH_WORDS, lambda: run_all("both")),
+                Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang))], lang)
+            return say("ask_clash", lang, name=", ".join(c.name for c in clashes), where=dst_phrase.split(" ", 1)[-1])
+        for c in chosen:
+            target = dst / c.name
+            if target.exists():
+                if on_clash == "replace":
+                    _recycle(target)
+                else:
+                    target = _unique(target)
+            _transfer(op, c, target)
+            CONTEXT.remember(op, file=target if target.is_file() else None,
+                             folder=target if target.is_dir() else None, source=str(c))
+        return say("files_done", lang, count=str(len(chosen)), names=listed)
+
+    CONTEXT.ask(lambda: run_all(), lambda: say("op_cancelled", lang), lang)
+    return say("files_confirm_" + op, lang, names=listed, dst=dst_phrase, count=str(len(chosen)))
 
 
 # ---------- открыть файл по имени ----------
@@ -492,6 +559,15 @@ def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, q
     words = [w for w in text.split() if w not in OPEN_FILE_WORDS]
     if not words or all(w in ("этот", "его", "ее", "последний", "последний", "it", "this", "last") for w in words):
         return folders.open_last_file(text, lang, alt_texts)  # «открой этот файл»
+    # программа: «… в блокноте», «… через vs code»
+    app = None
+    from commands import apps as apps_mod
+    for i, w in enumerate(words):
+        if w in ("в", "во", "через", "in", "with", "using") and i + 1 < len(words):
+            found = apps_mod.find_app(" ".join(words[i + 1:]), apps_mod.load_apps())
+            if found and apps_mod.app_exe(found):
+                app, words = found, words[:i]
+                break
     # место поиска: «… в загрузках», «… на рабочем столе», «… на диске эн»
     place = None
     for i, w in enumerate(words):
@@ -511,10 +587,18 @@ def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, q
     if not hits:
         return None if quiet else _tidy(say("item_not_found", lang, name=" ".join(words) + (ext or ""),
                                             where=""))
+    def go(h: Path) -> str:
+        if app is None:
+            return _open(h, lang)
+        folders.open_with(h, apps_mod.app_exe(app))
+        CONTEXT.remember("open_file", file=h)
+        title = app.get("title_en", app["title"]) if lang == "en" else app["title"]
+        return say("file_opened_with", lang, name=h.name, app=title)
+
     if len(hits) == 1:
-        return _open(hits[0], lang)
+        return go(hits[0])
     hits = hits[:len(ORDINALS)]
-    choices = [Choice(ORDINALS[i] + (_norm(h.stem),), lambda h=h: _open(h, lang)) for i, h in enumerate(hits)]
+    choices = [Choice(ORDINALS[i] + (_norm(h.stem),), lambda h=h: go(h)) for i, h in enumerate(hits)]
     choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
     CONTEXT.ask_choice(choices, lang)
     return say("which_item", lang, options=", ".join(f"{i + 1}: {h.name}" for i, h in enumerate(hits)))

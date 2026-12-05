@@ -68,6 +68,14 @@ DEFAULT_APPS: dict[str, dict] = {
         "shortcut": "Claude",
         "process": "claude.exe",
     },
+    "notepad": {
+        "title": "Блокнот",
+        "title_en": "Notepad",
+        "names": ["блокнот", "блокноте", "блокнотом", "notepad"],
+        "launch": [r"%SystemRoot%\System32\notepad.exe", r"%SystemRoot%\notepad.exe"],
+        "shortcut": "Notepad",
+        "process": "notepad.exe",
+    },
     "vpnus": {
         "title": "VPN",
         "title_en": "VPN",
@@ -218,3 +226,17 @@ def close_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -
         return say("not_running", lang, title=_title(app, lang))
     _taskkill(process)
     return say("close_app", lang, title=_title(app, lang))
+
+
+def app_exe(app: dict) -> str | None:
+    """Путь к exe программы (первый существующий вариант запуска), без аргументов."""
+    for option in app.get("launch", []):
+        if isinstance(option, str) and option.startswith("uri:"):
+            continue
+        cmd = [option] if isinstance(option, str) else list(option)
+        if len(cmd) > 1:  # Discord: Update.exe --processStart — файл так не передать
+            continue
+        exe = _expand(cmd[0])
+        if Path(exe).exists():
+            return exe
+    return None

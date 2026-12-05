@@ -212,7 +212,7 @@ def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
             speech = text_out
         return Reply(text_out.replace("+", ""), lang, speech)
     except Exception as exc:  # команда не должна ронять помощника
-        return Reply(say("error", lang, error=str(exc)), lang)
+        return _error_reply(exc, lang)
 
 
 def respond(text: str, alt: dict[str, str] | None = None) -> Reply:
@@ -228,7 +228,7 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
             try:
                 answer = pending.free(normalize(text, "ru"))
             except Exception as exc:
-                return Reply(say("error", pending.lang, error=str(exc)), pending.lang)
+                return _error_reply(exc, pending.lang)
             if answer is not None:
                 return Reply(answer, pending.lang)
         for raw, lang in ((text, "ru"), (alt.get("en", ""), "en")):
@@ -240,7 +240,7 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
                         result = say("op_cancelled", pending.lang)
                     return Reply(result, pending.lang)
                 except Exception as exc:
-                    return Reply(say("error", pending.lang, error=str(exc)), pending.lang)
+                    return _error_reply(exc, pending.lang)
         # не ответ на вопрос — считаем новой командой
     names = normalize(alt["names"], "en") if alt.get("names") else ""
     en_text = normalize(alt["en"], "en") if alt.get("en") else ""
@@ -255,6 +255,14 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
             return _run(en_intent, en_text, "en", [names] if names else [])
 
     return Reply(say("unknown", "ru"), "ru")
+
+
+def _error_reply(exc: Exception, lang: str) -> Reply:
+    """Ошибка: подробности — в логе и на экране, голосом — коротко, без текста исключения."""
+    import logging
+    logging.getLogger(__name__).exception("команда упала")
+    spoken = say("error_short", lang)
+    return Reply(f"{spoken} ({exc})", lang, spoken)
 
 
 def _finish(reply: Reply) -> Reply:

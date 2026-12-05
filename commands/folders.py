@@ -62,11 +62,33 @@ def refers_to_here(text: str) -> bool:
     return any(f" {w} " in padded for w in HERE_WORDS)
 
 
+# Файлы, которые можно открыть Блокнотом, если для них не назначена программа.
+TEXT_EXTS = {".md", ".txt", ".log", ".json", ".py", ".ini", ".cfg", ".csv", ".xml", ".yaml", ".yml",
+             ".toml", ".bat", ".ps1", ".js", ".ts", ".html", ".css", ".gitignore", ""}
+
+
 def _open_in_explorer(path: Path) -> None:
-    if sys.platform == "win32":
-        os.startfile(str(path))  # type: ignore[attr-defined]
-    else:
+    """Открыть папку или файл программой по умолчанию.
+
+    Если для файла программа не назначена (Windows: «Приложение не найдено»),
+    текстовые файлы открываем Блокнотом, остальные — окном «Открыть с помощью»."""
+    if sys.platform != "win32":
         subprocess.Popen(["xdg-open", str(path)])
+        return
+    try:
+        os.startfile(str(path))  # type: ignore[attr-defined]
+    except OSError:
+        if path.is_file() and path.suffix.lower() in TEXT_EXTS:
+            subprocess.Popen(["notepad.exe", str(path)])
+        elif path.is_file():
+            subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", str(path)])
+        else:
+            raise
+
+
+def open_with(path: Path, exe: str) -> None:
+    """Открыть файл конкретной программой («в блокноте», «в VS Code»)."""
+    subprocess.Popen([exe, str(path)])
 
 
 def resolve_folder(text: str) -> Path | None:

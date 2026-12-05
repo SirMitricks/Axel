@@ -1,7 +1,7 @@
 # Этап 1. Распознавание речи и голосовой ответ
 
 Axel слушает микрофон, распознаёт русскую фразу офлайн через Vosk и отвечает
-голосом Windows через pyttsx3.
+голосом Windows (SAPI напрямую; на других системах pyttsx3).
 
 ## Установка (Windows, PowerShell, из папки проекта)
 
@@ -51,7 +51,8 @@ python -m pytest               # тесты (в том числе проверк
   `Recognizer.recognize_once(chunks, timeout=None, max_seconds=15)` возвращает
   одну фразу. Для потоковой работы есть `accept()`, `partial()`, `final()`, `reset()`.
 - `core/speaker.py`: `Speaker.say(text)` говорит фразу и на это время
-  ставит `Listener` на паузу.
+  ставит `Listener` на паузу. На Windows используется `SapiEngine`
+  (pyttsx3 там после первой фразы мог молчать).
 
 ## Известные ограничения
 

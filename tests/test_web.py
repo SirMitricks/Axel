@@ -29,3 +29,9 @@ def test_open_browser_fallback_is_http(monkeypatch):
     monkeypatch.setattr(web.webbrowser, "open", lambda url, **kw: opened.append(url))
     web.open_browser()
     assert opened == [web.FALLBACK_URL] and opened[0].startswith("http")
+
+
+def test_find_site():
+    assert web.find_site("открой сайт ютуб")["url"].startswith("https://www.youtube")
+    assert web.find_site("open site youtube")["url"].startswith("https://www.youtube")
+    assert web.find_site("открой сайт кинопоиск") is None

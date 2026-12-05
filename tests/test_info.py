@@ -27,3 +27,13 @@ def test_time():
 
 def test_date():
     assert strip(current_date(datetime(2026, 12, 5)), DATE_PREFIXES) == "суббота, 5 декабря 2026 года"
+
+
+def test_time_en():
+    t = current_time(datetime(2026, 12, 5, 16, 53), lang="en")
+    assert t.endswith("4:53 PM")
+    assert current_time(datetime(2026, 12, 5, 0, 5), lang="en").endswith("12:05 AM")
+
+
+def test_date_en():
+    assert current_date(datetime(2026, 12, 5), lang="en").endswith("Saturday, December 5, 2026")

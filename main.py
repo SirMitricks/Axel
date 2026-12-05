@@ -153,7 +153,7 @@ def run_assistant(cfg: dict) -> int:
     def speak(text: str, lang: str = "ru") -> None:
         speaker.say(text, lang=lang)
 
-    def on_command(text: str, alt: dict) -> None:
+    def on_command(text: str, alt: dict) -> bool:
         print(f"Вы: {text}" + (f"   [en: {alt['en']}]" if alt.get("en") else ""))
         if is_stop(text, alt):
             speak("До свидания")
@@ -164,6 +164,7 @@ def run_assistant(cfg: dict) -> int:
         speech = getattr(reply, "speech", None) or reply.text
         if speech:
             speak(speech, reply.lang)
+        return bool(getattr(reply, "expects_answer", False))
 
     def on_state(state: State) -> None:
         print(f"[{state.value}]")

@@ -331,3 +331,62 @@ def test_posted_actions_run_in_loop_while_idle():
     t.start(); t.join()
     loop.run()
     assert speaker.said == ["Таймер!"]
+
+
+# -- пауза -------------------------------------------------------------------
+
+def test_voice_pause_then_ignores_commands_until_resume():
+    loop, commands, speaker, beeps, states, _ = make_loop(words(
+        "аксель", "не", "слушай", None,
+        "аксель", "открой", "браузер", None,      # на паузе — игнор
+        "аксель", "слушай", None,                 # снова слушаю
+        "аксель", "время", None))
+    loop.run()
+    assert commands == ["время"]
+    assert State.PAUSED in states
+    assert len(speaker.said) == 2  # «не слушаю» и «снова слушаю»
+
+
+def test_hotkey_toggle_from_other_thread():
+    import threading
+    loop, commands, *_ = make_loop(words("тихо", "аксель", "время", None))
+    threading.Thread(target=loop.toggle_pause).start()
+    import time as _t; _t.sleep(0.05)
+    loop.run()
+    assert loop.paused and commands == []
+
+
+def test_mic_busy_autopause_skips_wake_word():
+    busy = {"v": True}
+    loop, commands, _, _, states, _ = make_loop(
+        words("аксель", "время", None, "аксель", "дата", None))
+    loop._mic_busy = lambda: busy["v"]
+    loop._mic_busy_interval = 0
+    fed = []
+    orig = loop.detector.feed
+
+    def feed(c):
+        fed.append(c)
+        if c == "дата".encode():
+            busy["v"] = False
+        return orig(c)
+
+    loop.detector.feed = feed
+    loop.run()
+    assert commands == [] and fed == []
+    assert State.BUSY in states
+
+
+def test_mic_free_works_normally():
+    loop, commands, *_ = make_loop(words("аксель", "время", None))
+    loop._mic_busy = lambda: False
+    loop.run()
+    assert commands == ["время"]
+
+
+def test_pause_resume_phrases():
+    from core.wakeword import is_pause_command, is_resume_command
+    assert is_pause_command("не слушай") and is_pause_command("stop listening")
+    assert not is_resume_command("не слушай")
+    assert is_resume_command("слушай") and is_resume_command("wake up")
+    assert not is_resume_command("открой браузер")

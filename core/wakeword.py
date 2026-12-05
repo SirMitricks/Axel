@@ -178,6 +178,27 @@ class State(str, Enum):
     IDLE = "ожидание"
     LISTENING = "слушаю"
     EXECUTING = "выполняю"
+    PAUSED = "пауза"          # «Аксель, не слушай» или горячая клавиша
+    BUSY = "микрофон занят"   # другая программа пишет микрофон (автопауза)
+
+
+PAUSE_PHRASES = ["не слушай", "перестань слушать", "пауза", "на паузу", "отдохни",
+                 "stop listening", "pause"]
+RESUME_PHRASES = ["слушай", "слушай снова", "продолжай", "проснись", "вернись",
+                  "listen", "resume", "wake up"]
+
+
+def _matches(text: str, phrases: list[str]) -> bool:
+    t = f" {normalize(text)} "
+    return any(f" {p} " in t for p in phrases)
+
+
+def is_pause_command(text: str) -> bool:
+    return _matches(text, PAUSE_PHRASES)
+
+
+def is_resume_command(text: str) -> bool:
+    return not is_pause_command(text) and _matches(text, RESUME_PHRASES)
 
 
 def default_beep(freq: int, ms: int) -> None:
@@ -208,6 +229,8 @@ class WakeLoop:
         config: Optional[WakeConfig] = None,
         extra_recognizers: Optional[dict] = None,
         ask_phrase: Optional[Callable[[], str]] = None,
+        mic_busy: Optional[Callable[[], bool]] = None,
+        mic_busy_interval: float = 0.5,
         on_state: Optional[Callable[[State], None]] = None,
         beep: Callable[[int, int], None] = default_beep,
         clock: Callable[[], float] = time.monotonic,
@@ -220,6 +243,11 @@ class WakeLoop:
         self.on_command = on_command
         self.extra = dict(extra_recognizers or {})
         self._ask_phrase = ask_phrase
+        self._mic_busy = mic_busy
+        self._mic_busy_interval = mic_busy_interval
+        self._busy_checked_at = float("-inf")
+        self._busy = False
+        self.paused = False
         self._alt_parts: dict[str, list[str]] = {}
         self.cfg = config or WakeConfig()
         self.on_state = on_state
@@ -243,9 +271,68 @@ class WakeLoop:
             if not self._running:
                 break
             self._run_posted()
+            if self._check_busy():
+                continue  # микрофон пишет другая программа — не слушаем вообще
             if self.detector.feed(chunk):
-                self.activate(chunks, by_voice=True)
-                self._set_state(State.IDLE)
+                if self.paused:
+                    self._activate_paused(chunks)
+                else:
+                    self.activate(chunks, by_voice=True)
+                self._set_state(State.PAUSED if self.paused else State.IDLE)
+
+    # -- пауза -----------------------------------------------------------
+
+    def pause(self, announce: bool = False) -> None:
+        """Перестать реагировать на команды (кроме «Аксель, слушай»)."""
+        self.paused = True
+        self._set_state(State.PAUSED)
+        if announce:
+            self.post(lambda: self._beep(self.cfg.beep_freq // 2, self.cfg.beep_ms))
+
+    def resume(self, announce: bool = False) -> None:
+        self.paused = False
+        self._set_state(State.IDLE)
+        if announce:
+            self.post(lambda: self._beep(self.cfg.beep_freq, self.cfg.beep_ms))
+
+    def toggle_pause(self) -> None:
+        """Для горячей клавиши: можно вызывать из другого потока."""
+        if self.paused:
+            self.resume(announce=True)
+        else:
+            self.pause(announce=True)
+
+    def _check_busy(self) -> bool:
+        if self._mic_busy is None:
+            return False
+        now = self._clock()
+        if now - self._busy_checked_at >= self._mic_busy_interval:
+            self._busy_checked_at = now
+            try:
+                busy = bool(self._mic_busy())
+            except Exception:
+                log.exception("проверка занятости микрофона")
+                busy = False
+            if busy != self._busy:
+                self._busy = busy
+                self.detector.reset()
+                if busy:
+                    log.info("микрофон занят другой программой — автопауза")
+                    self._set_state(State.BUSY)
+                else:
+                    log.info("микрофон свободен — снова слушаю")
+                    self._set_state(State.PAUSED if self.paused else State.IDLE)
+        return self._busy
+
+    def _activate_paused(self, chunks: Iterator[bytes]) -> None:
+        """На паузе: «Аксель» услышан — молча слушаем, ждём только «слушай»."""
+        self._reset_recognizers()
+        text = self._listen_command(chunks)
+        self.detector.reset()
+        if text and is_resume_command(text):
+            self.resume()
+            self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
+            self.speaker.say(self._rng.choice(["Снова слушаю", "Я тут", "Слушаю"]))
 
     def post(self, fn: Callable[[], None]) -> None:
         """Выполнить fn в потоке цикла, когда Axel в ожидании.
@@ -298,6 +385,13 @@ class WakeLoop:
         alt = self._collect_alt()
         if alt:
             log.info("альтернативы: %s", alt)
+        if is_pause_command(text) or is_pause_command(alt.get("en", "")):
+            self.speaker.say(self._rng.choice([
+                "Хорошо, не слушаю. Скажи «Аксель, слушай», когда понадоблюсь",
+                "Понял, на паузе. Позови «Аксель, слушай»",
+            ]))
+            self.pause()
+            return text
         self._set_state(State.EXECUTING)
         try:
             wants_answer = self.on_command(text, alt)

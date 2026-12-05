@@ -1,0 +1,208 @@
+"""Тесты этапа 2 без микрофона и без модели Vosk: всё подменено заглушками.
+Чанк аудио здесь — просто строка-«слово», а распознаватели-заглушки
+«слышат» эти слова."""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from core.wakeword import (  # noqa: E402
+    State, WakeConfig, WakeLoop, WakeWordDetector, contains_wake_word, strip_wake_word,
+)
+
+SILENCE = b""
+
+
+class FakeGrammarRec:
+    """Как KaldiRecognizer с грамматикой: знает только слова активации."""
+
+    def __init__(self, model, sr, words):
+        self.words, self.buf = words, []
+
+    def AcceptWaveform(self, data):
+        if data == SILENCE:
+            return bool(self.buf)
+        w = data.decode()
+        self.buf.append(w if w in self.words else "[unk]")
+        return False
+
+    def Result(self):
+        text = " ".join(x for x in self.buf if x != "[unk]")
+        self.buf = []
+        return json.dumps({"text": text})
+
+    def PartialResult(self):
+        return json.dumps({"partial": " ".join(x for x in self.buf if x != "[unk]")})
+
+    def Reset(self):
+        self.buf = []
+
+
+class FakeRecognizer:
+    """Как core.recognizer.Recognizer из этапа 1: accept/partial/reset."""
+
+    def __init__(self):
+        self.buf = []
+
+    def accept(self, chunk):
+        if chunk == SILENCE:
+            if self.buf:
+                text, self.buf = " ".join(self.buf), []
+                return text
+            return None
+        self.buf.append(chunk.decode())
+        return None
+
+    def partial(self):
+        return " ".join(self.buf)
+
+    def reset(self):
+        self.buf = []
+
+
+class FakeListener:
+    def __init__(self, stream):
+        self.stream = iter(stream)
+        self.events = []
+
+    def chunks(self, timeout=None):
+        return self.stream
+
+    def pause(self):
+        self.events.append("pause")
+
+    def resume(self):
+        self.events.append("resume")
+
+    def clear(self):
+        self.events.append("clear")
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.said = []
+
+    def say(self, text):
+        self.said.append(text)
+
+
+class TickClock:
+    """Каждый вызов — +0.5 с: чанк ≈ полсекунды."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        self.t += 0.5
+        return self.t
+
+
+def words(*ws):
+    return [SILENCE if w is None else w.encode() for w in ws]
+
+
+def make_loop(stream, **cfg):
+    listener = FakeListener(stream)
+    detector = WakeWordDetector(None, words=None, recognizer_factory=FakeGrammarRec)
+    speaker = FakeSpeaker()
+    commands, states, beeps = [], [], []
+    loop = WakeLoop(
+        listener, detector, FakeRecognizer(), speaker, commands.append,
+        config=WakeConfig(**cfg), on_state=states.append,
+        beep=lambda f, ms: beeps.append((f, ms)), clock=TickClock(),
+    )
+    return loop, commands, speaker, beeps, states, listener
+
+
+# -- детектор --------------------------------------------------------------
+
+def test_detector_fires_on_wake_word():
+    d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
+    assert not d.feed("привет".encode())
+    assert d.feed("аксель".encode())
+
+
+def test_detector_accepts_similar_variants():
+    for v in ["акселя", "аксел", "оксель"]:
+        d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
+        assert d.feed(v.encode()), v
+
+
+def test_detector_ignores_other_speech():
+    d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec)
+    assert not any(d.feed(c) for c in words("открой", "браузер", None, "алексей", None))
+
+
+def test_helpers():
+    assert contains_wake_word("Ну Аксель давай", ["аксель"])
+    assert not contains_wake_word("акселератор", ["аксель"])
+    assert strip_wake_word("аксель открой браузер", ["аксель"]) == "открой браузер"
+    assert strip_wake_word("открой браузер", ["аксель"]) == "открой браузер"
+
+
+def test_config_from_dict_ignores_unknown_keys():
+    cfg = WakeConfig.from_dict({"command_timeout": 3, "lol": 1, "words": ["Аксель"]})
+    assert cfg.command_timeout == 3 and cfg.words == ["аксель"]
+
+
+# -- цикл ------------------------------------------------------------------
+
+def test_one_phrase_command_skips_reply():
+    loop, commands, speaker, beeps, states, _ = make_loop(
+        words("аксель", "открой", "браузер", None))
+    loop.run()
+    assert commands == ["открой браузер"]
+    assert speaker.said == [] and beeps == []
+    assert states == [State.IDLE, State.LISTENING, State.EXECUTING, State.IDLE]
+
+
+def test_two_step_beeps_and_says_random_reply():
+    loop, commands, speaker, beeps, _, listener = make_loop(
+        words("аксель", None, None, "который", "час", None))
+    loop.run()
+    assert commands == ["который час"]
+    assert len(beeps) == 1
+    assert len(speaker.said) == 1 and speaker.said[0] in loop.cfg.replies
+    assert listener.events[:3] == ["pause", "resume", "clear"]
+
+
+def test_timeout_returns_to_idle_without_command():
+    loop, commands, speaker, _, states, _ = make_loop(
+        words("аксель", *([None] * 20)), command_timeout=5)
+    loop.run()
+    assert commands == []
+    assert states[-1] == State.IDLE and State.EXECUTING not in states
+
+
+def test_works_again_after_command():
+    loop, commands, *_ = make_loop(
+        words("аксель", "время", None, "болтовня", None, "аксель", "дата", None))
+    loop.run()
+    assert commands == ["время", "дата"]
+
+
+def test_manual_activation_always_acknowledges():
+    loop, commands, speaker, beeps, *_ = make_loop(words("громче", None))
+    assert loop.activate() == "громче"
+    assert beeps and speaker.said
+
+
+def test_reply_and_beep_can_be_disabled():
+    loop, commands, speaker, beeps, *_ = make_loop(
+        words("аксель", None, "время", None), beep=False, replies=[])
+    loop.run()
+    assert commands == ["время"] and beeps == [] and speaker.said == []
+
+
+def test_broken_command_does_not_kill_loop():
+    loop, *_ = make_loop(words("аксель", "раз", None, "аксель", "два", None))
+    seen = []
+
+    def boom(t):
+        seen.append(t)
+        raise RuntimeError("x")
+
+    loop.on_command = boom
+    loop.run()
+    assert seen == ["раз", "два"]

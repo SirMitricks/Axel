@@ -32,7 +32,7 @@ DEFAULT_APPS: dict[str, dict] = {
     },
     "steam": {
         "title": "Стим",
-        "names": ["стим", "steam"],
+        "names": ["стим", "стиме", "стима", "steam"],
         "launch": [r"%ProgramFiles(x86)%\Steam\steam.exe", r"%ProgramFiles%\Steam\steam.exe",
                    "uri:steam://open/main"],
         "shortcut": "Steam",

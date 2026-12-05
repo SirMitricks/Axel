@@ -259,3 +259,62 @@ def test_make_recognizer_groq(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "KEY")
     monkeypatch.setattr(w, "GroqTranscriber", lambda key, **kw: FakeTranscriber())
     assert isinstance(make_recognizer(cfg, object()), WhisperRecognizer)
+
+
+# --- Yandex SpeechKit ---------------------------------------------------------
+
+class FakeYResp:
+    def __init__(self, payload, status=200):
+        self.payload, self.status_code, self.text = payload, status, str(payload)
+
+    def json(self):
+        return self.payload
+
+
+class FakeYSession:
+    def __init__(self, *responses):
+        self.headers, self.calls, self.responses = {}, [], list(responses)
+
+    def post(self, url, params, data, timeout):
+        self.calls.append((url, dict(params), len(data), timeout))
+        r = self.responses.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def test_yandex_request():
+    from core.whisper_stt import YandexTranscriber
+
+    sess = FakeYSession(FakeYResp({"result": "открой папку загрузки"}))
+    t = YandexTranscriber("KEY", session=sess)
+    assert t.transcribe(loud()) == "открой папку загрузки"
+    assert sess.headers["Authorization"] == "Api-Key KEY"
+    url, params, size, _ = sess.calls[0]
+    assert url.endswith("/speech/v1/stt:recognize")
+    assert params["lang"] == "ru-RU" and params["format"] == "lpcm"
+    assert params["sampleRateHertz"] == "16000" and size == 8000
+
+
+def test_yandex_error_falls_back_to_vosk():
+    from core.whisper_stt import YandexTranscriber
+
+    sess = FakeYSession(FakeYResp({"error_code": "UNAUTHORIZED"}, status=401))
+    r = WhisperRecognizer(object(), YandexTranscriber("KEY", session=sess), recognizer_factory=FakeVosk)
+    r.accept(loud())
+    assert r.accept(quiet()) == "стим"
+
+
+def test_make_recognizer_yandex(monkeypatch):
+    import core.whisper_stt as w
+
+    def fake_init(self, model, sample_rate=16000, **kw):
+        self._rec, self.sample_rate = FakeVosk(), sample_rate
+
+    monkeypatch.setattr(w.Recognizer, "__init__", fake_init)
+    cfg = {"audio": {"sample_rate": 16000}, "stt": {"engine": "yandex"}}
+    monkeypatch.delenv("YANDEX_SPEECHKIT_API_KEY", raising=False)
+    assert type(make_recognizer(cfg, object())) is Recognizer
+    monkeypatch.setenv("YANDEX_SPEECHKIT_API_KEY", "KEY")
+    r = make_recognizer(cfg, object())
+    assert isinstance(r, WhisperRecognizer) and isinstance(r.transcriber, w.YandexTranscriber)

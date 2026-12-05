@@ -1,0 +1,15 @@
+{
+  "audio": {
+    "device": null,
+    "sample_rate": 16000,
+    "blocksize": 4000
+  },
+  "vosk": {
+    "model_path": "models/vosk-model-small-ru-0.22"
+  },
+  "tts": {
+    "voice": null,
+    "rate": 180,
+    "volume": 1.0
+  }
+}

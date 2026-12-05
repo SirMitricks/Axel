@@ -27,7 +27,8 @@ DEFAULTS: dict[str, Any] = {
         "model_path": "models/vosk-model-small-ru-0.22",
     },
     "stt": {
-        # распознавание текста команды: "vosk", "yandex" или "groq" (облако),
+        # распознавание текста команды: "vosk", "google" (бесплатно, без ключа),
+        # "yandex" или "groq" (облако с ключом),
         # "whisper" (локально);
         # начало и конец фразы в любом случае определяет Vosk
         "engine": "vosk",

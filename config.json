@@ -9,7 +9,10 @@
     "en_model_path": "models/vosk-model-small-en-us-0.15"
   },
   "stt": {
-    "engine": "yandex",
+    "engine": "google",
+    "google": {
+      "language": "ru-RU"
+    },
     "yandex": {
       "api_key_env": "YANDEX_SPEECHKIT_API_KEY",
       "lang": "ru-RU"

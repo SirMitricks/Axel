@@ -97,7 +97,7 @@ class WhisperTranscriber:
         segments, _ = self._model.transcribe(
             audio, language=self.language, beam_size=self.beam_size,
             initial_prompt=self.initial_prompt, condition_on_previous_text=False,
-            vad_filter=False,
+            vad_filter=False, without_timestamps=True,
         )
         return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
 

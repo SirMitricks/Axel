@@ -99,6 +99,8 @@ def main() -> None:
     parser.add_argument("--beam", type=int, default=1)
     parser.add_argument("--record", type=float, default=0,
                         help="прочитать каждую фразу в микрофон, N секунд на фразу")
+    parser.add_argument("--modes", nargs="*", default=["ru", "ru+подсказка", "авто+подсказка"])
+    parser.add_argument("--no-vosk", action="store_true")
     parser.add_argument("--no-tts", action="store_true", help="только записи с микрофона")
     args = parser.parse_args()
 
@@ -117,11 +119,15 @@ def main() -> None:
             record_wav(args.record, path, device)
             samples.append(("🎤 " + text, path))
 
+    if args.no_vosk:
+        samples_for_vosk = []
+    else:
+        samples_for_vosk = samples
     print(f"\n=== Vosk ({load_config()['vosk']['model_path']}) ===")
     from core.recognizer import load_model, recognize_wav
 
     model = load_model(resolve_path(load_config()["vosk"]["model_path"]))
-    for text, path in samples:
+    for text, path in samples_for_vosk:
         t = time.perf_counter()
         out = recognize_wav(model, path)
         print(f"{time.perf_counter() - t:5.2f} с / {wav_seconds(path):.1f} с аудио | {text!r} → {out!r}")
@@ -137,7 +143,10 @@ def main() -> None:
             ("ru", dict(language="ru")),
             ("ru+подсказка", dict(language="ru", initial_prompt=PROMPT)),
             ("авто+подсказка", dict(language=None, initial_prompt=PROMPT)),
+            ("ru+подсказка+без меток", dict(language="ru", initial_prompt=PROMPT, without_timestamps=True)),
         ]:
+            if mode not in args.modes:
+                continue
             print(f"--- режим: {mode}")
             total = 0.0
             for text, path in samples:

@@ -6,13 +6,13 @@ Axel слушает микрофон, распознаёт русскую фра
 ## Установка (Windows, PowerShell, из папки проекта)
 
 ```powershell
-python -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 python scripts/download_model.py      # малая русская модель, ~45 МБ, в models/
 ```
 
-Проверено, что у всех зависимостей есть сборки под Python 3.11–3.15 (64-bit).
+На этом компьютере Python 3.12 нужно указывать явно (`py -3.12`), потому что по умолчанию запускается 3.15. Внутри активированного `.venv` команда `python` уже будет 3.12.
 
 Если PowerShell не даёт запустить `Activate.ps1`, выполните один раз:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.

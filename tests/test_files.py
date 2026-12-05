@@ -169,3 +169,28 @@ def test_english_yes(fake_env, monkeypatch):
     respond("создай текстовый файл с названием plan")
     respond("ес", {"en": "yes"})
     assert target.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("phrase,letter", [
+    ("открой диск эн", "N"), ("открой диск н", "N"), ("открой диск це", "C"), ("открой диск цэ", "C"),
+    ("открой диск си", "C"), ("открыть диска эн", "N"), ("покажи диск эн", "N"),
+])
+def test_open_drive_letters(fake_env, monkeypatch, phrase, letter):
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    reply = respond(phrase)
+    assert fake_env["opened"] == [Path(f"{letter}:\\")], reply.text
+
+
+def test_open_drive_without_letter_asks(fake_env, monkeypatch):
+    from commands import drives
+    from core import dispatcher
+    monkeypatch.setattr(dispatcher, "CONTEXT", fake_env["ctx"])
+    monkeypatch.setattr(drives, "list_drives", lambda: [drives.Drive("C", "", False), drives.Drive("N", "Data", False)])
+    reply = respond("открой диск")
+    assert reply.expects_answer and "C" in reply.text and "N" in reply.text
+    respond("эн")
+    assert fake_env["opened"] == [Path("N:\\")]
+
+
+def test_discord_is_not_a_drive():
+    assert detect("открой дискорд")[0].name == "open_app"

@@ -171,3 +171,42 @@ def place_phrase(path: Path, direction: str, lang: str = "ru") -> str:
     if lang == "en":
         return f"{('from', 'to', 'in')[i]} {path.name or path}"
     return f"{('из папки', 'в папку', 'в папке')[i]} {path.name or path}"
+
+
+def open_drive(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
+    """«открой диск эн». Если букву не разобрали — спрашиваем, какой диск."""
+    from commands import drives
+    from commands.files import DRIVE_LETTERS, extract_drive
+    from core.context import Choice
+
+    path = extract_drive(text)
+    if path is None:
+        # буква могла прийти отдельным словом без «диск» рядом: «открой диск и эн»
+        for w in text.split():
+            letter = DRIVE_LETTERS.get(w)
+            if letter and w not in ("и", "с", "а"):  # частые слова не считаем буквой
+                path = Path(f"{letter}:\\")
+                break
+    if path is not None:
+        if not path.exists():
+            return say("folder_not_found", lang, folder=str(path))
+        _open_in_explorer(path)
+        CONTEXT.remember("open_folder", folder=path)
+        letter = str(path)[0].upper()
+        return say("folder_opened", lang, folder=f"{'drive' if lang == 'en' else 'диск'} {letter}")
+    available = drives.list_drives()
+    if not available:
+        return say("which_drive", lang, options="C, N")
+    choices = []
+    for d in available:
+        words = [d.letter.lower()] + [k for k, v in DRIVE_LETTERS.items() if v == d.letter]
+        if d.label:
+            words.append(d.label.lower())
+
+        def go(d=d) -> str:
+            _open_in_explorer(d.path)
+            CONTEXT.remember("open_folder", folder=d.path)
+            return say("folder_opened", lang, folder=f"{'drive' if lang == 'en' else 'диск'} {d.letter}")
+        choices.append(Choice(tuple(words), go))
+    CONTEXT.ask_choice(choices, lang)
+    return say("which_drive", lang, options=", ".join(d.letter for d in available))

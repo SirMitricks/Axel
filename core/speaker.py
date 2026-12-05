@@ -17,6 +17,8 @@ from typing import Any, Optional, Protocol
 
 log = logging.getLogger(__name__)
 
+ONECORE_VOICES = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices"
+
 RUSSIAN_MARKERS = ("ru-ru", "russian", "русск", "irina", "pavel")
 
 
@@ -115,9 +117,8 @@ class SapiEngine:
 
             comtypes.CoInitialize()  # для фоновых потоков; в главном не мешает
             sp = comtypes.client.CreateObject("SAPI.SpVoice")
-            tokens = [sp.GetVoices().Item(i) for i in range(sp.GetVoices().Count)]
             infos = [SimpleNamespace(id=t.Id, name=t.GetDescription(), languages=[], token=t)
-                     for t in tokens]
+                     for t in self._tokens(sp)]
             chosen = pick_voice(infos, self.voice)
             if chosen is not None:
                 sp.Voice = chosen.token
@@ -132,12 +133,35 @@ class SapiEngine:
             self._local.voice = sp
         return sp
 
+    @staticmethod
+    def _tokens(sp) -> list:
+        """Голоса SAPI плюс голоса OneCore (например, Microsoft Pavel),
+        которые SpVoice.GetVoices() сам не показывает."""
+        tokens, seen = [], set()
+
+        def add(collection):
+            for i in range(collection.Count):
+                t = collection.Item(i)
+                if t.Id not in seen:
+                    seen.add(t.Id)
+                    tokens.append(t)
+
+        add(sp.GetVoices())
+        try:
+            import comtypes.client
+
+            cat = comtypes.client.CreateObject("SAPI.SpObjectTokenCategory")
+            cat.SetId(ONECORE_VOICES, False)
+            add(cat.EnumerateTokens())
+        except Exception as e:  # нет OneCore-голосов или старая Windows
+            log.debug("голоса OneCore недоступны: %s", e)
+        return tokens
+
     def say(self, text: str) -> None:
         self._get().Speak(text, 0)  # 0 = SVSFDefault: синхронно
 
     def voices(self) -> list[tuple[str, str]]:
-        voices = self._get().GetVoices()
-        return [(voices.Item(i).GetDescription(), voices.Item(i).Id) for i in range(voices.Count)]
+        return [(t.GetDescription(), t.Id) for t in self._tokens(self._get())]
 
 
 def default_engine(voice: Optional[str] = None, rate: int = 180, volume: float = 1.0):

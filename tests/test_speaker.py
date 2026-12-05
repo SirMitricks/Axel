@@ -122,18 +122,10 @@ class FakeSpVoice:
 
 
 def test_sapi_engine_speaks_every_phrase(monkeypatch):
-    import sys
-    import types
-
     from core.speaker import SapiEngine
 
     FakeSpVoice.instances = []
-    client = types.SimpleNamespace(CreateObject=lambda name: FakeSpVoice())
-    comtypes = types.ModuleType("comtypes")
-    comtypes.CoInitialize = lambda: None
-    comtypes.client = client
-    monkeypatch.setitem(sys.modules, "comtypes", comtypes)
-    monkeypatch.setitem(sys.modules, "comtypes.client", client)
+    _fake_comtypes(monkeypatch, onecore=False)
 
     eng = SapiEngine(rate=150, volume=0.5)
     eng.say("раз")
@@ -143,3 +135,58 @@ def test_sapi_engine_speaks_every_phrase(monkeypatch):
     assert sp.spoken == [("раз", 0), ("два", 0)]
     assert sp.Voice.GetDescription().startswith("Microsoft Irina")
     assert sp.Rate == -2 and sp.Volume == 50
+
+
+class FakeCategory:
+    def __init__(self):
+        self.id = None
+
+    def SetId(self, cat_id, create):
+        self.id = cat_id
+
+    def EnumerateTokens(self):
+        assert "Speech_OneCore" in self.id
+        return FakeVoices([FakeToken("Microsoft Irina - Russian (Russia)"),
+                           FakeToken("Microsoft Pavel - Russian (Russia)")])
+
+
+def _fake_comtypes(monkeypatch, onecore=True):
+    import sys
+    import types
+
+    def create(name):
+        if name == "SAPI.SpVoice":
+            return FakeSpVoice()
+        if name == "SAPI.SpObjectTokenCategory" and onecore:
+            return FakeCategory()
+        raise OSError("class not registered")
+
+    client = types.SimpleNamespace(CreateObject=create)
+    comtypes = types.ModuleType("comtypes")
+    comtypes.CoInitialize = lambda: None
+    comtypes.client = client
+    monkeypatch.setitem(sys.modules, "comtypes", comtypes)
+    monkeypatch.setitem(sys.modules, "comtypes.client", client)
+
+
+def test_sapi_engine_finds_onecore_voice(monkeypatch):
+    from core.speaker import SapiEngine
+
+    FakeSpVoice.instances = []
+    _fake_comtypes(monkeypatch)
+    eng = SapiEngine(voice="Pavel")
+    eng.say("привет")
+    assert FakeSpVoice.instances[0].Voice.GetDescription().startswith("Microsoft Pavel")
+    names = [n for n, _ in eng.voices()]
+    assert "Microsoft Pavel - Russian (Russia)" in names
+    assert "Microsoft Zira Desktop - English" in names
+
+
+def test_sapi_engine_without_onecore(monkeypatch):
+    from core.speaker import SapiEngine
+
+    FakeSpVoice.instances = []
+    _fake_comtypes(monkeypatch, onecore=False)
+    eng = SapiEngine(voice="Pavel")  # Павла нет — берётся первый русский
+    eng.say("привет")
+    assert FakeSpVoice.instances[0].Voice.GetDescription().startswith("Microsoft Irina Desktop")

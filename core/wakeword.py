@@ -57,6 +57,8 @@ class WakeConfig:
     command_timeout: float = 5.0
     # предел длины самой команды после того, как человек начал говорить (сек)
     max_command_seconds: float = 10.0
+    # «Аксель» засчитывается, только если фраза с него начинается
+    require_start: bool = True
 
     @classmethod
     def from_dict(cls, data: Optional[dict]) -> "WakeConfig":
@@ -71,6 +73,17 @@ class WakeConfig:
 
 def normalize(text: str) -> str:
     return " ".join(text.lower().replace("ё", "е").split())
+
+
+def starts_with_wake_word(text: str, words: Iterable[str]) -> bool:
+    """Фраза начинается со слова активации. «[unk]» перед ним — это другая
+    речь без паузы, например «сделай чтобы аксель…» во время диктовки."""
+    tokens = normalize(text).split()
+    for w in words:
+        wt = normalize(w).split()
+        if wt and tokens[: len(wt)] == wt:
+            return True
+    return False
 
 
 def contains_wake_word(text: str, words: Iterable[str]) -> bool:
@@ -120,8 +133,10 @@ class WakeWordDetector:
         sample_rate: int = 16000,
         words: Optional[list[str]] = None,
         recognizer_factory: Callable[..., _KaldiLike] = _vosk_grammar_recognizer,
+        require_start: bool = True,
     ):
         self.words = [normalize(w) for w in (words or DEFAULT_WAKE_WORDS)]
+        self.require_start = require_start
         self.missing = check_vocabulary(model, self.words)
         if self.missing:
             log.warning("нет в словаре модели Vosk, не будут распознаваться: %s",
@@ -139,7 +154,8 @@ class WakeWordDetector:
             # смотрим и частичный результат: так реакция быстрее,
             # не нужно ждать паузы после слова
             text = json.loads(self._rec.PartialResult()).get("partial", "")
-        if text and contains_wake_word(text, self.words):
+        match = starts_with_wake_word if self.require_start else contains_wake_word
+        if text and match(text, self.words):
             log.debug("wake word: %r", text)
             self.reset()
             return True

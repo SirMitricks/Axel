@@ -52,7 +52,9 @@ class Reply:
 def normalize(text: str, lang: str = "ru") -> str:
     """Строчные буквы, ё→е, без пунктуации, без слова активации и вежливых слов."""
     text = (text or "").lower().replace("ё", "е")
-    text = re.sub(r"[^\w\s-]", " ", text)
+    # точку внутри слова оставляем: «readme.md», «v1.2»
+    text = re.sub(r"(?<=\w)\.(?=\w)", "\u0000", text)
+    text = re.sub(r"[^\w\s\u0000-]", " ", text).replace("\u0000", ".")
     skip = set(WAKE_WORDS.get(lang, ())) | set(FILLER_WORDS)
     return " ".join(w for w in text.split() if w not in skip)
 

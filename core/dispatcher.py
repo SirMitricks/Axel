@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from commands import apps, extras, fileops, files, folders, info, web
+from commands import apps, extras, fileops, files, folders, info, media, search, web
 from commands.phrases import say
 from core.context import CONTEXT
 
@@ -126,6 +126,31 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
                            ("переимен",), ("перемен",), ("удал",), ("=вдали",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
+        Intent("find_file", [("найди", "файл"), ("найди", "папк")], fileops.open_file),
+        # Поиск в интернете: «узнай …», «загугли …», «найди на ютубе …».
+        # Просто «найди …» без площадки — это поиск файла (решение Nita: для интернета — «узнай»).
+        Intent("search", [("узнай",), ("загугл",), ("погугл",), ("=гугли",)]
+               + [(v, w) for v in ("найди", "поищи", "=ищи")
+                  for w in ("ютуб", "youtube", "яндекс", "гугл", "google", "интернет", "инет", "сети",
+                            "=почему", "=зачем", "=как", "=что", "=кто", "=сколько", "=где", "=когда")],
+               search.web_search),
+        # «почему небо голубое», «что такое квазар» — вопрос сразу в поиск
+        Intent("question", [("=почему",), ("=зачем",), ("=что", "=такое"), ("=кто", "=такой"),
+                            ("=кто", "=такая"), ("=кто", "=такие"), ("=что", "=значит")], search.ask_web),
+        # Музыка, которая уже играет (медиаклавиши)
+        Intent("media_next", [("следующ",), ("переключ", "трек"), ("=дальше",), ("пропуст",)],
+               media.next_track),
+        Intent("media_prev", [("предыдущ",), ("прошл", "трек"), ("назад", "трек"), ("верни", "трек")],
+               media.prev_track),
+        Intent("media_pause", [("пауз",), ("останов", "музык"), ("останов", "трек"), ("выключ", "музык"),
+                               ("продолж", "музык"), ("продолж", "играть"), ("включ", "музык"),
+                               ("=играй",), ("сними", "пауз"), ("=продолжи",)], media.play_pause),
+        # Громкость (клавиши громкости Windows)
+        Intent("mute", [(v, "звук") for v in ("выключ", "отключ", "=включи", "верни")]
+               + [("=без", "звука",), ("=заглуши",)], media.mute),
+        Intent("volume", [("громч",), ("погромч",), ("тише",), ("потише",), ("=громкость",),
+                          ("прибав", "звук"), ("убав", "звук"), ("прибав", "громк"), ("убав", "громк")],
+               media.volume),
         Intent("timer_cancel", [("отмен", "таймер"), ("выключ", "таймер"), ("останов", "таймер")],
                extras.cancel_timer),
         Intent("timer_left", [("сколько", "остал"), ("скольк", "таймер")], extras.timer_left),
@@ -138,7 +163,8 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("close_app", [(v,) for v in CLOSE_RU], apps.close_app),
         Intent("open_site", [("сайт",)], web.open_site),
         Intent("open_file", [("откр", "файл"), ("откр", "=документ"), ("найди", "файл"),
-                             ("покажи", "файл"), ("откр", "точка")], fileops.open_file),
+                             ("покажи", "файл"), ("откр", "точка"),
+                             ("=найди",), ("=поищи",)], fileops.open_file),
         Intent("open_last_file", [(v, w) for v in OPEN_RU for w in ("его", "ее", "её", "этот", "последн")],
                folders.open_last_file),
         # Папки — только с «открой»: «включи музыку» оставляем будущему плееру.
@@ -160,6 +186,12 @@ INTENTS: dict[str, list[Intent]] = {
                fileops.file_op, exact=True),
         Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file,
                exact=True),
+        Intent("media_next", [("next", "track"), ("next", "song"), ("skip",)], media.next_track, exact=True),
+        Intent("mute", [("mute",), ("unmute",)], media.mute, exact=True),
+        Intent("volume", [("louder",), ("quieter",), ("volume",)], media.volume, exact=True),
+        Intent("media_prev", [("previous",), ("last", "track"), ("last", "song")], media.prev_track, exact=True),
+        Intent("media_pause", [("pause",), ("resume",), ("play", "music"), ("stop", "music"), ("unpause",)],
+               media.play_pause, exact=True),
         Intent("timer_cancel", [("cancel", "timer"), ("stop", "timer")], extras.cancel_timer, exact=True),
         Intent("timer_left", [("how", "much", "left"), ("how", "long", "left"), ("time", "left")],
                extras.timer_left, exact=True),
@@ -170,6 +202,7 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("abilities", [("what", "can", "you", "do"), ("help",)], extras.abilities, exact=True),
         Intent("close_app", [(v,) for v in CLOSE_EN], apps.close_app, exact=True),
         Intent("open_site", [("site",), ("website",)], web.open_site, exact=True),
+        Intent("search", [("google",), ("search",), ("look", "up")], search.web_search, exact=True),
         Intent("open_last_file", [(v, w) for v in OPEN_EN for w in ("it", "last")],
                folders.open_last_file, exact=True),
         Intent("open_file", [("open", "file"), ("open", "dot"), ("find", "file")], fileops.open_file,
@@ -253,6 +286,11 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
         en_intent, _ = detect(en_text, "en")
         if en_intent is not None:
             return _run(en_intent, en_text, "en", [names] if names else [])
+
+    # Последний шанс: «как сварить борщ», «сколько лет пушкину» — ищем в интернете.
+    clean = normalize(text, "ru")
+    if search.is_question(clean):
+        return _run(Intent("question", [], search.ask_web), clean, "ru", [])
 
     return Reply(say("unknown", "ru"), "ru")
 

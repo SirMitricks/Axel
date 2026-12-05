@@ -164,6 +164,23 @@ def _matches_kind(p: Path, kind: str | None) -> bool:
     return p.suffix.lower() == kind
 
 
+_SOUND = [("ph", "f"), ("ck", "k"), ("ch", "c"), ("sh", "s"), ("zh", "z"), ("th", "t"),
+          ("ts", "c"), ("x", "ks"), ("q", "k"), ("w", "v"), ("c", "k"), ("y", "i"), ("j", "dz")]
+
+
+def sound_key(s: str) -> str:
+    """Грубый «скелет» звучания: латиница, без гласных и повторов.
+    «ридми» и «readme» → «rdm», «телеграм» и «telegram» → «tlgrm»."""
+    s = translit(_norm(s))
+    for a, b in _SOUND:
+        s = s.replace(a, b)
+    out = []
+    for ch in s:
+        if ch.isalnum() and ch not in "aeiou" and (not out or out[-1] != ch):
+            out.append(ch)
+    return "".join(out)
+
+
 def _word_match(fw: str, sw: str) -> bool:
     # «курсовую» ~ «курсовая»: сравниваем без окончания
     return sw.startswith(fw) or (len(fw) >= 5 and sw.startswith(fw[:-2]))
@@ -189,7 +206,15 @@ def find_items(folder: Path, fragment: str, kind: str | None) -> list[Path]:
     if partial:
         return sorted(partial, key=lambda p: p.name)
     close = difflib.get_close_matches(frag, list(stems.values()), n=5, cutoff=0.7)
-    return sorted([p for p, s in stems.items() if s in close], key=lambda p: p.name)
+    if close:
+        return sorted([p for p, s in stems.items() if s in close], key=lambda p: p.name)
+    # по звучанию: «ридми» → README, «рид ми» → readme
+    key = sound_key(frag.replace(" ", ""))
+    if len(key) >= 2:
+        by_sound = [p for p, s in stems.items() if sound_key(s.replace(" ", "")) == key]
+        if by_sound:
+            return sorted(by_sound, key=lambda p: p.name)
+    return []
 
 
 def _search_roots(src) -> list[Path]:
@@ -374,3 +399,106 @@ def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> 
     choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
     CONTEXT.ask_choice(choices, lang)
     return say("which_item", lang, options=", ".join(f"{i + 1}: {it.name}" for i, it in enumerate(items)))
+
+
+# ---------- открыть файл по имени ----------
+
+# Как расширение звучит голосом → суффикс файла.
+SPOKEN_EXT = {
+    "мд": ".md", "эмдэ": ".md", "эмди": ".md", "эмде": ".md", "маркдаун": ".md", "md": ".md",
+    "тэиксты": ".txt", "тэикстэ": ".txt", "тхт": ".txt", "txt": ".txt",
+    "пдф": ".pdf", "пэдээф": ".pdf", "pdf": ".pdf",
+    "докс": ".docx", "докикс": ".docx", "docx": ".docx", "док": ".doc",
+    "иксэлэсикс": ".xlsx", "xlsx": ".xlsx", "пиптикс": ".pptx", "pptx": ".pptx",
+    "пай": ".py", "пи": ".py", "py": ".py", "питон": ".py",
+    "джейсон": ".json", "json": ".json", "экзе": ".exe", "exe": ".exe",
+    "зип": ".zip", "zip": ".zip", "джипег": ".jpg", "jpg": ".jpg", "пнг": ".png", "png": ".png",
+}
+OPEN_FILE_WORDS = {"открой", "открыть", "открою", "запусти", "покажи", "найди", "файл", "файлы",
+                   "документ", "open", "file", "show", "find", "the", "мне", "пожалуйста"}
+
+
+def split_extension(words: list[str]) -> tuple[list[str], str | None]:
+    """«ридми точка мд» → (["ридми"], ".md"); «отчет пдф» → (["отчет"], ".pdf")."""
+    words = list(words)
+    if "точка" in words or "dot" in words:
+        i = words.index("точка") if "точка" in words else words.index("dot")
+        tail = "".join(words[i + 1:])
+        return words[:i], SPOKEN_EXT.get(tail) or ("." + tail if tail.isascii() and tail else None)
+    if len(words) >= 2 and words[-1] in SPOKEN_EXT:
+        return words[:-1], SPOKEN_EXT[words[-1]]
+    if len(words) == 1 and "." in words[0]:  # «readme.md» пришло одним словом
+        stem, ext = words[0].rsplit(".", 1)
+        return [stem], "." + ext
+    return words, None
+
+
+def _walk(root: Path, depth: int = 2, limit: int = 3000):
+    """Папки для поиска: сама папка и подпапки до depth уровней."""
+    seen, queue = 0, [(root, 0)]
+    while queue and seen < limit:
+        folder, d = queue.pop(0)
+        yield folder
+        if d >= depth:
+            continue
+        try:
+            for p in folder.iterdir():
+                seen += 1
+                if p.is_dir() and not p.name.startswith((".", "$")) and p.name not in ("node_modules", "venv", ".venv", "__pycache__"):
+                    queue.append((p, d + 1))
+        except OSError:
+            continue
+
+
+def search_file(name_words: list[str], ext: str | None, roots: list[Path]) -> list[Path]:
+    fragment = " ".join(name_words)
+    if not fragment:
+        return []
+    for root in roots:
+        for folder in _walk(root):
+            hits = [p for p in find_items(folder, fragment, ext or "file") if p.is_file()]
+            if hits:
+                return hits
+    return []
+
+
+def _open(path: Path, lang: str) -> str:
+    folders._open_in_explorer(path)
+    CONTEXT.remember("open_file", file=path)
+    return say("file_opened", lang, name=path.name)
+
+
+def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, quiet: bool = False):
+    """«открой файл ридми точка мд», «открой документ курсовая».
+
+    quiet=True — не отвечать «не нашёл», а вернуть None (для запасного поиска).
+    """
+    words = [w for w in text.split() if w not in OPEN_FILE_WORDS]
+    if not words or all(w in ("этот", "его", "ее", "последний", "последний", "it", "this", "last") for w in words):
+        return folders.open_last_file(text, lang, alt_texts)  # «открой этот файл»
+    # место поиска: «… в загрузках», «… на рабочем столе», «… на диске эн»
+    place = None
+    for i, w in enumerate(words):
+        if w in PREPS_FROM or w in PREPS_TO:
+            place = resolve_place(words[i:])
+            if place is not None and place != FLASH:
+                words = words[:i]
+                break
+            place = None
+    words, ext = split_extension(words)
+    roots = [place] if isinstance(place, Path) else []
+    for r in (CONTEXT.last_folder, folders.known_folder("desktop"), folders.known_folder("downloads"),
+              folders.known_folder("documents")):
+        if r and r not in roots and r.exists():
+            roots.append(r)
+    hits = search_file(words, ext, roots)
+    if not hits:
+        return None if quiet else say("item_not_found", lang, name=" ".join(words) + (ext or ""),
+                                      where="").strip()
+    if len(hits) == 1:
+        return _open(hits[0], lang)
+    hits = hits[:len(ORDINALS)]
+    choices = [Choice(ORDINALS[i] + (_norm(h.stem),), lambda h=h: _open(h, lang)) for i, h in enumerate(hits)]
+    choices.append(Choice(CANCEL_WORDS, lambda: say("op_cancelled", lang)))
+    CONTEXT.ask_choice(choices, lang)
+    return say("which_item", lang, options=", ".join(f"{i + 1}: {h.name}" for i, h in enumerate(hits)))

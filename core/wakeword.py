@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import random
 import sys
 import time
@@ -227,6 +228,7 @@ class WakeLoop:
         self._rng = rng or random.Random()
         self._running = False
         self._stopped = False
+        self._posted: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self.state = State.IDLE
 
     # -- публичное -------------------------------------------------------
@@ -240,9 +242,27 @@ class WakeLoop:
         for chunk in chunks:
             if not self._running:
                 break
+            self._run_posted()
             if self.detector.feed(chunk):
                 self.activate(chunks, by_voice=True)
                 self._set_state(State.IDLE)
+
+    def post(self, fn: Callable[[], None]) -> None:
+        """Выполнить fn в потоке цикла, когда Axel в ожидании.
+        Можно вызывать из любого потока (например, из таймера)."""
+        self._posted.put(fn)
+
+    def _run_posted(self) -> None:
+        while True:
+            try:
+                fn = self._posted.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                fn()
+            except Exception:
+                log.exception("ошибка в отложенном действии")
+            self.detector.reset()
 
     def stop(self) -> None:
         self._running = False

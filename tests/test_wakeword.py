@@ -501,3 +501,9 @@ def test_resume_via_alternative_recognizer():
         "аксель", "время", None), extra={"en": EnListen()})
     loop.run()
     assert [c[0] for c in commands] == ["время"]
+
+
+def test_music_pause_is_not_listening_pause():
+    from core.wakeword import is_pause_command
+    assert not is_pause_command("пауза")
+    assert not is_pause_command("pause")

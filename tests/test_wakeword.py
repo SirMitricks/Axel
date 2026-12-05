@@ -405,3 +405,64 @@ def test_wake_word_must_start_the_phrase():
 def test_wake_word_anywhere_if_allowed():
     d = WakeWordDetector(None, recognizer_factory=FakeGrammarRec, require_start=False)
     assert any(d.feed(c) for c in words("сделай", "чтобы", "аксель"))
+
+
+class FullFake:
+    """Полная модель: «слышит» все слова, фразу закрывает тишина."""
+
+    def __init__(self, m=None, sr=None):
+        self.buf = []
+
+    def AcceptWaveform(self, c):
+        if c == SILENCE:
+            return True
+        self.buf.append(c.decode())
+        return False
+
+    def Result(self):
+        t, self.buf = " ".join(self.buf), []
+        return json.dumps({"text": t})
+
+    def FinalResult(self):
+        return self.Result()
+
+
+class NoUnkGrammar(FakeGrammarRec):
+    """Как настоящий Vosk: посторонние слова просто выбрасываются."""
+
+    def AcceptWaveform(self, data):
+        if data == SILENCE:
+            return bool(self.buf)
+        w = data.decode()
+        if w in self.words:
+            self.buf.append(w)
+        return False
+
+
+def _verified_detector():
+    from core.wakeword import make_start_verifier
+    v = make_start_verifier(None, 16000, ["аксель", "акселя"], recognizer_factory=FullFake)
+    return WakeWordDetector(None, words=["аксель", "акселя"], recognizer_factory=NoUnkGrammar,
+                            verifier=v)
+
+
+def test_verifier_rejects_wake_word_mid_phrase():
+    d = _verified_detector()
+    assert not any(d.feed(c) for c in words("сделай", "так", "чтобы", "акселя", "открывал"))
+
+
+def test_verifier_accepts_after_pause():
+    d = _verified_detector()
+    assert not any(d.feed(c) for c in words("привет", None))
+    assert any(d.feed(c) for c in words("аксель", "открой"))
+
+
+def test_verifier_accepts_at_start():
+    d = _verified_detector()
+    assert any(d.feed(c) for c in words("аксель", "который"))
+
+
+def test_after_rejection_next_phrase_works():
+    d = _verified_detector()
+    assert not any(d.feed(c) for c in words("скажи", "акселя", "привет", None))
+    assert any(d.feed(c) for c in words("аксель"))

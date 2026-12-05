@@ -35,3 +35,20 @@ def test_find_site():
     assert web.find_site("открой сайт ютуб")["url"].startswith("https://www.youtube")
     assert web.find_site("open site youtube")["url"].startswith("https://www.youtube")
     assert web.find_site("открой сайт кинопоиск") is None
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("phrase,url", [
+    ("открой сайт яндекс музыку", "https://music.yandex.ru"),
+    ("открой сайт яндекс", "https://ya.ru"),
+    ("открой сайт стим", "https://store.steampowered.com"),
+    ("открой сайт с тем", "https://store.steampowered.com"),
+    ("открой сайт дискорд", "https://discord.com/app"),
+    ("открой сайт где скотт", "https://discord.com/app"),
+    ("открой сайт гитхаб", "https://github.com"),
+    ("open site github", "https://github.com"),
+])
+def test_new_sites(phrase, url):
+    assert web.find_site(phrase)["url"] == url

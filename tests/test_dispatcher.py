@@ -156,3 +156,11 @@ def test_no_immediate_repeats():
     from commands.phrases import say
     seq = [say("open_browser") for _ in range(30)]
     assert all(seq[i] not in seq[max(0, i - 2):i] for i in range(1, len(seq)))
+
+
+def test_program_still_wins_without_word_site(monkeypatch):
+    from commands import apps
+    launched = []
+    monkeypatch.setattr(apps, "_launch", lambda app: launched.append(app["process"]) or True)
+    respond("открой стим")
+    assert launched == ["steam.exe"]

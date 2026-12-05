@@ -19,3 +19,9 @@ def test_misheard_stop():
 def test_not_stop():
     for t in ["который час", "открой стим", "поставь сто процентов громкости", ""]:
         assert not is_stop_command(t), t
+
+
+def test_english_stop():
+    from main import is_stop
+    assert is_stop("что-то", {"en": "stop"})
+    assert not is_stop("который час", {"en": "what time is it"})

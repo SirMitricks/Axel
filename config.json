@@ -5,7 +5,8 @@
     "blocksize": 4000
   },
   "vosk": {
-    "model_path": "models/vosk-model-small-ru-0.22"
+    "model_path": "models/vosk-model-small-ru-0.22",
+    "en_model_path": "models/vosk-model-small-en-us-0.15"
   },
   "tts": {
     "voice": "Pavel",
@@ -28,6 +29,10 @@
       "Нужна помощь?",
       "Да? Что сделать?"
     ],
-    "beep_ms": 100
+    "beep_ms": 100,
+    "en_words": [
+      "axel",
+      "axle"
+    ]
   }
 }

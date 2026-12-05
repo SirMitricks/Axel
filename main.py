@@ -20,7 +20,7 @@ from core.config import load_config, resolve_path
 from core.listener import Listener, list_input_devices
 from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
 from core.speaker import Speaker, default_engine
-from core.wakeword import State, WakeConfig, WakeLoop, WakeWordDetector
+from core.wakeword import MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
 
 STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
@@ -75,45 +75,77 @@ def run_echo(cfg: dict) -> int:
             speaker.say(f"Вы сказали: {text}")
 
 
+EN_STOP_WORDS = {"stop", "exit", "quit", "goodbye"}
+EN_MODEL_DEFAULT = "models/vosk-model-small-en-us-0.15"
+
+
+def is_stop(text: str, alt: dict) -> bool:
+    if is_stop_command(text):
+        return True
+    en = alt.get("en", "").split()
+    return len(en) <= 2 and bool(EN_STOP_WORDS & set(en))
+
+
 def run_assistant(cfg: dict) -> int:
-    """Основной режим: ждём «Аксель», затем выполняем команду."""
+    """Основной режим: ждём «Аксель» (или «Axel»), затем выполняем команду.
+    Если есть английская модель, каждую команду слушают обе модели сразу."""
     audio, tts = cfg["audio"], cfg["tts"]
     try:
         model = load_model(resolve_path(cfg["vosk"]["model_path"]))
     except ModelNotFoundError as e:
         print(e, file=sys.stderr)
         return 1
+    en_model = None
+    en_path = cfg["vosk"].get("en_model_path", EN_MODEL_DEFAULT)
+    if en_path:
+        try:
+            en_model = load_model(resolve_path(en_path))
+        except ModelNotFoundError:
+            print(f"Английская модель не найдена ({en_path}), работаю только по-русски.")
 
     wcfg = WakeConfig.from_dict(cfg.get("wakeword"))
     sr = audio["sample_rate"]
     listener = Listener(sample_rate=sr, device=audio["device"], blocksize=audio["blocksize"])
     speaker = Speaker(tts["voice"], tts["rate"], tts["volume"], listener=listener)
+
     try:
-        detector = WakeWordDetector(model, sr, wcfg.words)
+        detectors = [WakeWordDetector(model, sr, wcfg.words)]
+        if en_model is not None:
+            en_words = (cfg.get("wakeword") or {}).get("en_words", ["axel", "axle"])
+            detectors.append(WakeWordDetector(en_model, sr, en_words))
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1
-    if detector.missing:
-        print("Нет в словаре модели (не сработают): " + ", ".join(detector.missing))
+    for d in detectors:
+        if d.missing:
+            print("Нет в словаре модели (не сработают): " + ", ".join(d.missing))
+    detector = detectors[0] if len(detectors) == 1 else MultiDetector(detectors)
+    extra = {"en": Recognizer(en_model, sr)} if en_model is not None else {}
 
-    def on_command(text: str) -> None:
-        print(f"Вы: {text}")
-        if is_stop_command(text):
-            speaker.say("До свидания")
+    def speak(text: str, lang: str = "ru") -> None:
+        try:
+            speaker.say(text, lang=lang)
+        except TypeError:  # Speaker без поддержки языка
+            speaker.say(text)
+
+    def on_command(text: str, alt: dict) -> None:
+        print(f"Вы: {text}" + (f"   [en: {alt['en']}]" if alt.get("en") else ""))
+        if is_stop(text, alt):
+            speak("До свидания")
             loop.stop()
             return
-        answer = dispatcher.handle(text)
-        print(f"Axel: {answer}")
-        if answer:
-            speaker.say(answer)
+        reply = dispatcher.respond(text, alt)
+        print(f"Axel: {reply.text}")
+        if reply.text:
+            speak(reply.text, reply.lang)
 
     def on_state(state: State) -> None:
         print(f"[{state.value}]")
 
     loop = WakeLoop(listener, detector, Recognizer(model, sr), speaker,
-                    on_command, config=wcfg, on_state=on_state)
+                    on_command, config=wcfg, on_state=on_state, extra_recognizers=extra)
     with listener:
-        speaker.say("Аксель на связи.")
+        speak("Аксель на связи.")
         print("Скажите «Аксель» и команду. «Аксель, стоп» или Ctrl+C — выход.")
         loop.run()
     return 0

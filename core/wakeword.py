@@ -30,8 +30,9 @@ from typing import Callable, Iterable, Iterator, Optional, Protocol
 log = logging.getLogger(__name__)
 
 # Похожие варианты принимаются (так решила Nita). Слова должны быть в словаре
-# модели Vosk, иначе Vosk их проигнорирует и напишет предупреждение в лог.
-DEFAULT_WAKE_WORDS = ["аксель", "акселя", "аксел", "оксель", "аксаль"]
+# модели Vosk, иначе грамматика их не услышит. В vosk-model-small-ru-0.22 есть
+# «аксель», «акселя», «эксель»; «аксел», «оксель», «аксаль» отсутствуют.
+DEFAULT_WAKE_WORDS = ["аксель", "акселя", "эксель"]
 
 DEFAULT_REPLIES = ["Слушаю", "Да?", "Я здесь", "Говори", "Слушаю тебя", "Да, слушаю"]
 
@@ -97,7 +98,8 @@ def _vosk_grammar_recognizer(model, sample_rate: int, words: list[str]) -> _Kald
 
 def check_vocabulary(model, words: Iterable[str]) -> list[str]:
     """Слова (фразы), которых нет в словаре модели. Пусто, если проверить нельзя."""
-    find = getattr(model, "find_word", None)
+    # в vosk 0.3.45 метод называется vosk_model_find_word, в других версиях find_word
+    find = getattr(model, "find_word", None) or getattr(model, "vosk_model_find_word", None)
     if find is None:
         return []
     return [w for w in words if any(find(t) < 0 for t in w.split())]

@@ -21,7 +21,7 @@ from core.config import load_config, resolve_path
 from core.listener import Listener, list_input_devices
 from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
 from core.speaker import Speaker, default_engine
-from core.wakeword import check_vocabulary, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
+from core.wakeword import check_vocabulary, make_start_verifier, MultiDetector, State, WakeConfig, WakeLoop, WakeWordDetector
 from core import dispatcher
 from core.hotkey import start_hotkey
 from core.micbusy import other_app_uses_mic
@@ -136,10 +136,14 @@ def run_assistant(cfg: dict) -> int:
     speaker = Speaker.from_config(tts, listener=listener)
 
     try:
-        detectors = [WakeWordDetector(model, sr, wcfg.words, require_start=wcfg.require_start)]
+        detectors = [WakeWordDetector(
+            model, sr, wcfg.words, require_start=wcfg.require_start,
+            verifier=make_start_verifier(model, sr, wcfg.words) if wcfg.require_start else None)]
         if en_model is not None:
             en_words = (cfg.get("wakeword") or {}).get("en_words", ["axel", "axle"])
-            detectors.append(WakeWordDetector(en_model, sr, en_words, require_start=wcfg.require_start))
+            detectors.append(WakeWordDetector(
+                en_model, sr, en_words, require_start=wcfg.require_start,
+                verifier=make_start_verifier(en_model, sr, en_words) if wcfg.require_start else None))
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1

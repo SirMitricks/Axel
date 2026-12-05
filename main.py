@@ -148,6 +148,8 @@ def run_assistant(cfg: dict) -> int:
         print(e, file=sys.stderr)
         return 1
     for d in detectors:
+        if d.verifier is not None:
+            d.verifier([b"\0" * 8000])  # прогрев полной модели: первая команда без задержки
         if d.missing:
             print("Нет в словаре модели (не сработают): " + ", ".join(d.missing))
     detector = detectors[0] if len(detectors) == 1 else MultiDetector(detectors)

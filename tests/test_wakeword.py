@@ -206,3 +206,23 @@ def test_broken_command_does_not_kill_loop():
     loop.on_command = boom
     loop.run()
     assert seen == ["раз", "два"]
+
+
+class FakeModel:
+    def __init__(self, vocab):
+        self.vocab = vocab
+
+    def find_word(self, w):
+        return 1 if w in self.vocab else -1
+
+
+def test_detector_reports_words_missing_from_vocab():
+    d = WakeWordDetector(FakeModel({"аксель"}), words=["аксель", "аксаль"],
+                         recognizer_factory=FakeGrammarRec)
+    assert d.missing == ["аксаль"]
+
+
+def test_detector_fails_if_no_word_in_vocab():
+    import pytest
+    with pytest.raises(ValueError):
+        WakeWordDetector(FakeModel(set()), words=["аксель"], recognizer_factory=FakeGrammarRec)

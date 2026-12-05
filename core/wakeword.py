@@ -95,6 +95,14 @@ def _vosk_grammar_recognizer(model, sample_rate: int, words: list[str]) -> _Kald
     return KaldiRecognizer(model, sample_rate, grammar)
 
 
+def check_vocabulary(model, words: Iterable[str]) -> list[str]:
+    """Слова (фразы), которых нет в словаре модели. Пусто, если проверить нельзя."""
+    find = getattr(model, "find_word", None)
+    if find is None:
+        return []
+    return [w for w in words if any(find(t) < 0 for t in w.split())]
+
+
 class WakeWordDetector:
     """Ловит слово активации в потоке аудио-чанков (16 kHz, mono, int16)."""
 
@@ -106,6 +114,13 @@ class WakeWordDetector:
         recognizer_factory: Callable[..., _KaldiLike] = _vosk_grammar_recognizer,
     ):
         self.words = [normalize(w) for w in (words or DEFAULT_WAKE_WORDS)]
+        self.missing = check_vocabulary(model, self.words)
+        if self.missing:
+            log.warning("нет в словаре модели Vosk, не будут распознаваться: %s",
+                        ", ".join(self.missing))
+            if len(self.missing) == len(self.words):
+                raise ValueError("ни одного слова активации нет в словаре модели: "
+                                 + ", ".join(self.words))
         self._rec = recognizer_factory(model, sample_rate, self.words)
 
     def feed(self, chunk: bytes) -> bool:

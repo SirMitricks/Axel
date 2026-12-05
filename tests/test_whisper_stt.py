@@ -169,3 +169,93 @@ def test_make_recognizer_choice(monkeypatch):
 
     monkeypatch.setattr(w, "WhisperTranscriber", broken)
     assert type(make_recognizer(whisper_cfg, object())) is Recognizer
+
+
+# --- Groq ---------------------------------------------------------------------
+
+class FakeResp:
+    def __init__(self, payload, status=200):
+        self.payload, self.status = payload, status
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise RuntimeError(f"HTTP {self.status}")
+
+    def json(self):
+        return self.payload
+
+
+class FakeSession:
+    def __init__(self, *responses):
+        self.headers, self.calls, self.responses = {}, [], list(responses)
+
+    def post(self, url, data, files, timeout):
+        self.calls.append((url, dict(data), files["file"][0], timeout))
+        r = self.responses.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def test_groq_request_and_text():
+    from core.whisper_stt import GroqTranscriber
+
+    sess = FakeSession(FakeResp({"language": "russian", "text": "Открой Steam.",
+                                 "segments": [{"text": " Открой Steam.", "no_speech_prob": 0.01}]}))
+    t = GroqTranscriber("KEY", session=sess)
+    assert t.transcribe(loud()) == "Открой Steam."
+    assert sess.headers["Authorization"] == "Bearer KEY"
+    url, data, fname, timeout = sess.calls[0]
+    assert url.endswith("/audio/transcriptions") and fname == "command.wav"
+    assert data["model"] == "whisper-large-v3-turbo" and "language" not in data
+    assert "Steam" in data["prompt"] and t.last_language == "ru"
+
+
+def test_groq_english_kept():
+    from core.whisper_stt import GroqTranscriber
+
+    sess = FakeSession(FakeResp({"language": "english", "text": "Open Steam."}))
+    t = GroqTranscriber("KEY", session=sess)
+    assert t.transcribe(loud()) == "Open Steam."
+    assert t.last_language == "en" and len(sess.calls) == 1
+
+
+def test_groq_retries_with_russian_on_other_language():
+    from core.whisper_stt import GroqTranscriber
+
+    sess = FakeSession(FakeResp({"language": "ukrainian", "text": "Відкрий"}),
+                       FakeResp({"language": "russian", "text": "Открой"}))
+    t = GroqTranscriber("KEY", session=sess)
+    assert t.transcribe(loud()) == "Открой"
+    assert sess.calls[1][1]["language"] == "ru"
+
+
+def test_groq_network_error_falls_back_to_vosk():
+    from core.whisper_stt import GroqTranscriber
+
+    t = GroqTranscriber("KEY", session=FakeSession(ConnectionError("нет сети")))
+    r = WhisperRecognizer(object(), t, recognizer_factory=FakeVosk)
+    r.accept(loud())
+    assert r.accept(quiet()) == "стим"
+
+
+def test_groq_requires_key():
+    from core.whisper_stt import GroqTranscriber
+
+    with pytest.raises(ValueError):
+        GroqTranscriber("", session=FakeSession())
+
+
+def test_make_recognizer_groq(monkeypatch):
+    import core.whisper_stt as w
+
+    def fake_init(self, model, sample_rate=16000, **kw):
+        self._rec, self.sample_rate = FakeVosk(), sample_rate
+
+    monkeypatch.setattr(w.Recognizer, "__init__", fake_init)
+    cfg = {"audio": {"sample_rate": 16000}, "stt": {"engine": "groq"}}
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert type(make_recognizer(cfg, object())) is Recognizer  # нет ключа → Vosk
+    monkeypatch.setenv("GROQ_API_KEY", "KEY")
+    monkeypatch.setattr(w, "GroqTranscriber", lambda key, **kw: FakeTranscriber())
+    assert isinstance(make_recognizer(cfg, object()), WhisperRecognizer)

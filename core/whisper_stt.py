@@ -10,13 +10,22 @@ WhisperRecognizer совмещает оба: Vosk определяет, где �
 Интерфейс тот же, что у core.recognizer.Recognizer, поэтому WakeLoop и
 main.py работают с ним без изменений.
 
-Установка: pip install -r requirements-whisper.txt
+Где работает Whisper:
+* GroqTranscriber — в облаке Groq (whisper-large-v3-turbo), ~1 с, нужен ключ
+  в переменной окружения GROQ_API_KEY. В интернет уходит только фраза после
+  слова активации. Если сети нет или Groq не ответил, берётся текст Vosk.
+* WhisperTranscriber — локально через faster-whisper
+  (pip install -r requirements-whisper.txt), на слабом процессоре медленно.
 """
 from __future__ import annotations
 
 import array
+import io
 import logging
+import os
 import re
+import time
+import wave
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -102,6 +111,85 @@ class WhisperTranscriber:
         return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
 
 
+def pcm_to_wav(pcm: bytes, sample_rate: int = 16000) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm)
+    return buf.getvalue()
+
+
+GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_DEFAULTS: dict[str, Any] = {
+    "model": "whisper-large-v3-turbo",
+    "api_key_env": "GROQ_API_KEY",
+    # None — язык определяется сам (русский или английский), иначе "ru"/"en"
+    "language": None,
+    "initial_prompt": DEFAULT_PROMPT,
+    "timeout": 6.0,
+    "min_peak": 500,
+}
+_LANG_CODES = {"russian": "ru", "english": "en", "ru": "ru", "en": "en"}
+
+
+class GroqTranscriber:
+    """Распознавание в облаке Groq (OpenAI-совместимый API).
+
+    Язык определяется автоматически; если Whisper решил, что фраза не на
+    русском и не на английском (короткие фразы иногда принимает за
+    украинский), запрос повторяется с language="ru".
+    """
+
+    def __init__(self, api_key: str, model: str = GROQ_DEFAULTS["model"],
+                 language: Optional[str] = None, initial_prompt: Optional[str] = DEFAULT_PROMPT,
+                 timeout: float = 6.0, session=None):
+        if not api_key:
+            raise ValueError("нет ключа Groq")
+        self.model = model
+        self.language = language or None
+        self.initial_prompt = initial_prompt or None
+        self.timeout = timeout
+        if session is None:
+            import requests
+
+            session = requests.Session()
+        self._session = session
+        self._session.headers["Authorization"] = f"Bearer {api_key}"
+        self.last_language: Optional[str] = None
+
+    def _request(self, wav: bytes, language: Optional[str]) -> dict:
+        data = {"model": self.model, "response_format": "verbose_json", "temperature": "0"}
+        if language:
+            data["language"] = language
+        if self.initial_prompt:
+            data["prompt"] = self.initial_prompt
+        t = time.perf_counter()
+        resp = self._session.post(
+            GROQ_URL, data=data, files={"file": ("command.wav", wav, "audio/wav")},
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        log.debug("Groq: %.2f с", time.perf_counter() - t)
+        return resp.json()
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:
+        wav = pcm_to_wav(pcm, sample_rate)
+        result = self._request(wav, self.language)
+        lang = _LANG_CODES.get(str(result.get("language", "")).lower())
+        if self.language is None and lang is None:
+            log.debug("Groq определил язык %r, повторяю с ru", result.get("language"))
+            result = self._request(wav, "ru")
+            lang = "ru"
+        self.last_language = lang or self.language
+        segments = result.get("segments")
+        if segments:
+            return " ".join(s.get("text", "").strip() for s in segments
+                            if s.get("no_speech_prob", 0) < 0.6)
+        return str(result.get("text", "")).strip()
+
+
 class WhisperRecognizer(Recognizer):
     """Vosk находит границы фразы, Whisper распознаёт её текст."""
 
@@ -156,11 +244,29 @@ class WhisperRecognizer(Recognizer):
 
 
 def make_recognizer(cfg: dict, vosk_model, root: Optional[Path] = None) -> Recognizer:
-    """Распознаватель команд по config.json: stt.engine = "whisper" | "vosk".
-    Если faster-whisper не установлен или модель не загрузилась — Vosk."""
+    """Распознаватель команд по config.json.
+
+    stt.engine: "vosk" — только Vosk; "groq" — текст фразы через Groq;
+    "whisper" — локальный faster-whisper. Если выбранный вариант недоступен
+    (нет ключа, пакета, модели), используется Vosk.
+    """
     sample_rate = cfg["audio"]["sample_rate"]
     stt = cfg.get("stt") or {}
-    if str(stt.get("engine", "vosk")).lower() != "whisper":
+    engine = str(stt.get("engine", "vosk")).lower()
+    if engine == "groq":
+        g = {**GROQ_DEFAULTS, **(stt.get("groq") or {})}
+        key = os.environ.get(g["api_key_env"], "").strip()
+        if not key:
+            log.warning("нет ключа Groq в переменной %s, распознаю через Vosk", g["api_key_env"])
+            return Recognizer(vosk_model, sample_rate)
+        try:
+            transcriber = GroqTranscriber(key, model=g["model"], language=g["language"],
+                                          initial_prompt=g["initial_prompt"], timeout=g["timeout"])
+        except Exception as e:
+            log.warning("Groq недоступен (%s: %s), распознаю через Vosk", type(e).__name__, e)
+            return Recognizer(vosk_model, sample_rate)
+        return WhisperRecognizer(vosk_model, transcriber, sample_rate, min_peak=g["min_peak"])
+    if engine != "whisper":
         return Recognizer(vosk_model, sample_rate)
     w = {**WHISPER_DEFAULTS, **(stt.get("whisper") or {})}
     download_root = Path(w["download_root"])

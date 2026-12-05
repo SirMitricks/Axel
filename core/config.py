@@ -27,9 +27,11 @@ DEFAULTS: dict[str, Any] = {
         "model_path": "models/vosk-model-small-ru-0.22",
     },
     "stt": {
-        # распознавание команд: "vosk" или "whisper" (Vosk + Whisper для текста фразы)
+        # распознавание текста команды: "vosk", "groq" (облако) или "whisper" (локально);
+        # начало и конец фразы в любом случае определяет Vosk
         "engine": "vosk",
-        "whisper": {},  # значения по умолчанию в core/whisper_stt.py
+        "groq": {},     # значения по умолчанию в core/whisper_stt.py
+        "whisper": {},
     },
     "tts": {
         # "silero" — нейросетевой голос (нужен torch), "sapi" — голоса Windows

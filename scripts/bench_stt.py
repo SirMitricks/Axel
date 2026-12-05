@@ -106,6 +106,7 @@ def main() -> None:
     parser.add_argument("--record", type=float, default=0,
                         help="прочитать каждую фразу в микрофон, N секунд на фразу")
     parser.add_argument("--modes", nargs="*", default=["ru", "ru+подсказка", "авто+подсказка"])
+    parser.add_argument("--groq", action="store_true", help="замерить Groq (нужен GROQ_API_KEY)")
     parser.add_argument("--no-vosk", action="store_true")
     parser.add_argument("--no-tts", action="store_true", help="только записи с микрофона")
     args = parser.parse_args()
@@ -137,6 +138,24 @@ def main() -> None:
         t = time.perf_counter()
         out = recognize_wav(model, path)
         print(f"{time.perf_counter() - t:5.2f} с / {wav_seconds(path):.1f} с аудио | {text!r} → {out!r}")
+
+    if args.groq:
+        from core.whisper_stt import GroqTranscriber
+
+        gt = GroqTranscriber(os.environ.get("GROQ_API_KEY", ""))
+        print("\n=== Groq whisper-large-v3-turbo (язык авто) ===")
+        total = 0.0
+        for text, path in samples:
+            with wave.open(str(path), "rb") as wf:
+                pcm = wf.readframes(wf.getnframes())
+            t = time.perf_counter()
+            out = gt.transcribe(pcm, 16000)
+            dt = time.perf_counter() - t
+            total += dt
+            print(f"{dt:5.2f} с | {text!r} → {out!r} [{gt.last_language}]")
+        print(f"среднее: {total / max(1, len(samples)):.2f} с на фразу")
+    if not args.models:
+        return
 
     from faster_whisper import WhisperModel
 

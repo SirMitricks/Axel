@@ -105,7 +105,7 @@ CLOSE_EN = ("close", "quit", "exit", "kill")
 INTENTS: dict[str, list[Intent]] = {
     "ru": [
         Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
-                           ("переимен",), ("удал",)], fileops.file_op),
+                           ("переимен",), ("перемен",), ("удал",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
         Intent("timer_cancel", [("отмен", "таймер"), ("выключ", "таймер"), ("останов", "таймер")],
                extras.cancel_timer),
@@ -198,11 +198,21 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
     pending = CONTEXT.pending
     if pending is not None:
         CONTEXT.pending = None
+        if pending.free is not None:
+            try:
+                answer = pending.free(normalize(text, "ru"))
+            except Exception as exc:
+                return Reply(say("error", pending.lang, error=str(exc)), pending.lang)
+            if answer is not None:
+                return Reply(answer, pending.lang)
         for raw, lang in ((text, "ru"), (alt.get("en", ""), "en")):
             choice = pending.match(normalize(raw, lang)) if raw else None
             if choice is not None:
                 try:
-                    return Reply(choice.handler(), pending.lang)
+                    result = choice.handler()
+                    if not result and pending.free is not None:
+                        result = say("op_cancelled", pending.lang)
+                    return Reply(result, pending.lang)
                 except Exception as exc:
                     return Reply(say("error", pending.lang, error=str(exc)), pending.lang)
         # не ответ на вопрос — считаем новой командой
@@ -231,9 +241,8 @@ def set_notifier(fn: Callable[[Reply], None]) -> None:
 
     fn получает Reply и должна его показать и озвучить.
     """
-    def notify(text: str, lang: str) -> None:
-        clean = text.replace("+", "")
-        fn(Reply(clean, lang, text if "+" in text else None))
+    def notify(text: str, lang: str, speech: str | None = None) -> None:
+        fn(Reply(text.replace("+", ""), lang, speech or (text if "+" in text else None)))
     extras.set_notify(notify)
 
 

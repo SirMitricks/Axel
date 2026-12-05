@@ -12,7 +12,7 @@ from commands.phrases import say
 
 # Куда сообщить, когда таймер сработал. main.py ставит сюда функцию,
 # которая озвучит фразу: dispatcher.set_notifier(...).
-_notify: Callable[[str, str], None] = lambda text, lang: print(text)
+_notify: Callable[..., None] = lambda text, lang, speech=None: print(text)
 _timers: list[tuple[threading.Timer, float]] = []
 
 _UNITS = {  # основа слова → секунд
@@ -22,7 +22,7 @@ _UNITS = {  # основа слова → секунд
 }
 
 
-def set_notify(fn: Callable[[str, str], None]) -> None:
+def set_notify(fn: Callable[..., None]) -> None:
     global _notify
     _notify = fn
 
@@ -54,8 +54,10 @@ def parse_duration(text: str) -> int | None:
     return total if found and total > 0 else None
 
 
-def _human(seconds: int, lang: str) -> tuple[str, str]:
-    """(текст, речь): 330 → «5 минут 30 секунд», «пять минут тридцать секунд»."""
+def _human(seconds: int, lang: str, accusative: bool = False) -> tuple[str, str]:
+    """(текст, речь): 330 → «5 минут 30 секунд», «пять минут тридцать секунд».
+
+    accusative=True — для «на одну минуту», «на двадцать одну секунду»."""
     h, rest = divmod(seconds, 3600)
     m, s = divmod(rest, 60)
     parts_text, parts_speech = [], []
@@ -71,8 +73,12 @@ def _human(seconds: int, lang: str) -> tuple[str, str]:
         for value, (one, few, many), fem in forms:
             if value:
                 noun = numwords._plural(value, one, few, many)
+                spoken = numwords.ru_cardinal(value, feminine=fem)
+                if accusative and fem and noun == one:  # минута → минуту, одна → одну
+                    noun = noun[:-1] + "у"
+                    spoken = spoken[: -len("одна")] + "одну" if spoken.endswith("одна") else spoken
                 parts_text.append(f"{value} {noun}")
-                parts_speech.append(f"{numwords.ru_cardinal(value, feminine=fem)} {noun}")
+                parts_speech.append(f"{spoken} {noun}")
     return " ".join(parts_text), " ".join(parts_speech)
 
 
@@ -80,11 +86,13 @@ def set_timer(text: str, lang: str = "ru", alt_texts: list[str] | None = None):
     seconds = parse_duration(text)
     if seconds is None:
         return say("timer_what", lang)
-    shown, spoken = _human(seconds, lang)
+    shown, spoken = _human(seconds, lang, accusative=True)
 
     def ring() -> None:
         _timers[:] = [(t, end) for t, end in _timers if t is not timer]
-        _notify(say("timer_done", lang, duration=shown), lang)
+        template = say("timer_done", lang, duration="{d}")
+        # речь словами: Silero не читает цифры
+        _notify(template.replace("{d}", shown), lang, template.replace("{d}", spoken))
 
     timer = threading.Timer(seconds, ring)
     timer.daemon = True

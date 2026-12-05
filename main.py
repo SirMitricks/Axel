@@ -172,6 +172,16 @@ def run_assistant(cfg: dict) -> int:
     loop = WakeLoop(listener, detector, Recognizer(model, sr), speaker,
                     on_command, config=wcfg, on_state=on_state, extra_recognizers=extra,
                     ask_phrase=lambda: phrases.say("wake_followup", "ru"))
+    def present(reply) -> None:
+        print(f"Axel: {reply.text}")
+        speech = getattr(reply, "speech", None) or reply.text
+        if speech:
+            speak(speech, reply.lang)
+
+    if hasattr(dispatcher, "set_notifier"):
+        # таймеры и напоминания звучат из своего потока — передаём в цикл
+        dispatcher.set_notifier(lambda reply: loop.post(lambda: present(reply)))
+
     with listener:
         speak(phrases.say("startup", "ru"))
         print("Скажите «Аксель» и команду. «Аксель, стоп» или Ctrl+C — выход.")

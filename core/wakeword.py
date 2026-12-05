@@ -275,7 +275,7 @@ RESUME_PHRASES = ["слушай", "слушай снова", "продолжай
 
 
 def _matches(text: str, phrases: list[str]) -> bool:
-    t = f" {normalize(text)} "
+    t = " " + " ".join(w.strip(".,!?") for w in normalize(text).split()) + " "
     return any(f" {p} " in t for p in phrases)
 
 
@@ -283,8 +283,19 @@ def is_pause_command(text: str) -> bool:
     return _matches(text, PAUSE_PHRASES)
 
 
+RESUME_STEMS = ("слуша", "слышь", "продолж", "просн", "вернис", "верни", "включис",
+                "listen", "resume", "wake", "continue")
+
+
 def is_resume_command(text: str) -> bool:
-    return not is_pause_command(text) and _matches(text, RESUME_PHRASES)
+    """«слушай», «слушаю», «слушать», «продолжай», «проснись», «listen»…
+    Распознаватель часто слышит «слушай» как «слушаю», поэтому сравниваем по основам."""
+    if is_pause_command(text):
+        return False
+    if _matches(text, RESUME_PHRASES):
+        return True
+    tokens = [t.strip(".,!?") for t in normalize(text).split()]
+    return any(t.startswith(RESUME_STEMS) for t in tokens if t != "не")
 
 
 def default_beep(freq: int, ms: int) -> None:
@@ -414,8 +425,10 @@ class WakeLoop:
         """На паузе: «Аксель» услышан — молча слушаем, ждём только «слушай»."""
         self._reset_recognizers()
         text = self._listen_command(chunks)
+        alt = self._collect_alt()
         self.detector.reset()
-        if text and is_resume_command(text):
+        log.info("на паузе услышал: %r %s", text, alt or "")
+        if (text and is_resume_command(text)) or any(is_resume_command(t) for t in alt.values()):
             self.resume()
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
             self.speaker.say(self._rng.choice(["Снова слушаю", "Я тут", "Слушаю"]))

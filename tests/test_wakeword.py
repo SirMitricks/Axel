@@ -469,3 +469,35 @@ def test_after_rejection_next_phrase_works():
     d = _verified_detector()
     assert not any(d.feed(c) for c in words("скажи", "акселя", "привет", None))
     assert any(d.feed(c) for c in words("аксель"))
+
+
+def test_resume_variants():
+    from core.wakeword import is_resume_command
+    for t in ["слушай", "слушаю", "Слушай.", "аксель слушай", "слушать", "продолжай", "listen"]:
+        assert is_resume_command(t), t
+    for t in ["не слушай", "открой браузер", ""]:
+        assert not is_resume_command(t), t
+
+
+def test_resume_when_recognizer_hears_slushayu():
+    loop, commands, speaker, *_ = make_loop(words(
+        "аксель", "не", "слушай", None,
+        "аксель", "слушаю", None,
+        "аксель", "время", None))
+    loop.run()
+    assert commands == ["время"] and not loop.paused
+
+
+def test_resume_via_alternative_recognizer():
+    class EnListen(FakeRecognizer):
+        def accept(self, chunk):
+            if chunk != SILENCE:
+                self.buf.append("listen" if chunk.decode() == "шум" else "")
+            return None
+
+    loop, commands, *_ = make_loop(words(
+        "аксель", "не", "слушай", None,
+        "аксель", "шум", None,
+        "аксель", "время", None), extra={"en": EnListen()})
+    loop.run()
+    assert [c[0] for c in commands] == ["время"]

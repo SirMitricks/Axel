@@ -17,10 +17,11 @@ import argparse
 import logging
 import sys
 
-from core.config import load_config, resolve_path
+from core.config import PROJECT_ROOT, load_config, resolve_path
 from core.listener import Listener, list_input_devices
-from core.recognizer import ModelNotFoundError, Recognizer, load_model, recognize_wav
+from core.recognizer import ModelNotFoundError, load_model, recognize_wav
 from core.speaker import Speaker, default_engine
+from core.whisper_stt import make_recognizer
 
 STOP_WORDS = {"стоп", "выход", "хватит"}
 
@@ -47,7 +48,7 @@ def run_demo(cfg: dict) -> int:
         device=audio["device"],
         blocksize=audio["blocksize"],
     )
-    recognizer = Recognizer(model, audio["sample_rate"])
+    recognizer = make_recognizer(cfg, model, PROJECT_ROOT)
     speaker = Speaker.from_config(tts, listener=listener)
 
     with listener:

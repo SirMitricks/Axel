@@ -26,6 +26,11 @@ DEFAULTS: dict[str, Any] = {
         # относительный путь считается от папки проекта
         "model_path": "models/vosk-model-small-ru-0.22",
     },
+    "stt": {
+        # распознавание команд: "vosk" или "whisper" (Vosk + Whisper для текста фразы)
+        "engine": "vosk",
+        "whisper": {},  # значения по умолчанию в core/whisper_stt.py
+    },
     "tts": {
         # "silero" — нейросетевой голос (нужен torch), "sapi" — голоса Windows
         "engine": "sapi",

@@ -1,0 +1,171 @@
+import array
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from core.recognizer import Recognizer
+from core.whisper_stt import (WhisperRecognizer, WhisperTranscriber, is_hallucination,
+                              make_recognizer, normalize_whisper_text)
+
+
+def loud(n=4000):
+    return array.array("h", [3000, -3000] * (n // 2)).tobytes()
+
+
+def quiet(n=4000):
+    return bytes(n * 2)
+
+
+class FakeVosk:
+    """Конец фразы после чанка-тишины, если до него была речь."""
+
+    def __init__(self, *_):
+        self.heard = False
+        self.partial = ""
+
+    def AcceptWaveform(self, data):
+        is_loud = any(data)
+        if is_loud:
+            self.heard = True
+            self.partial = "стим"
+            return False
+        if self.heard:
+            self.heard = False
+            return True
+        return False
+
+    def Result(self):
+        p, self.partial = self.partial, ""
+        return json.dumps({"text": p})
+
+    def PartialResult(self):
+        return json.dumps({"partial": self.partial})
+
+    def FinalResult(self):
+        return self.Result()
+
+    def Reset(self):
+        self.heard, self.partial = False, ""
+
+
+class FakeTranscriber:
+    def __init__(self, text="Запусти Steam.", fail=False):
+        self.text, self.fail, self.calls = text, fail, []
+
+    def transcribe(self, pcm, sample_rate=16000):
+        self.calls.append(len(pcm))
+        if self.fail:
+            raise RuntimeError("boom")
+        return self.text
+
+
+def make(tr):
+    return WhisperRecognizer(object(), tr, recognizer_factory=FakeVosk)
+
+
+def test_normalize():
+    assert normalize_whisper_text("Открой README.md.") == "открой readme.md"
+    assert normalize_whisper_text("Аксель, запусти «VS Code»!") == "аксель запусти vs code"
+    assert normalize_whisper_text("Перенеси папку backend-2 — на флешку…") == "перенеси папку backend-2 на флешку"
+
+
+def test_hallucination():
+    assert is_hallucination("Продолжение следует...")
+    assert not is_hallucination("Открой Steam")
+
+
+def test_whisper_replaces_vosk_text():
+    tr = FakeTranscriber()
+    r = make(tr)
+    assert r.accept(loud()) is None
+    assert r.partial() == "стим"  # для WakeLoop частичный текст по-прежнему от Vosk
+    assert r.accept(loud()) is None
+    assert r.accept(quiet()) == "запусти steam"
+    assert tr.calls == [3 * 8000]  # Whisper получил всю фразу
+
+
+def test_recognize_once_uses_whisper():
+    r = make(FakeTranscriber("Открой диск N."))
+    assert r.recognize_once([quiet(), loud(), loud(), quiet()]) == "открой диск n"
+
+
+def test_quiet_audio_skips_whisper():
+    tr = FakeTranscriber()
+    r = make(tr)
+    r.accept(quiet())
+    assert r.final() == ""
+    assert tr.calls == []
+
+
+def test_whisper_error_falls_back_to_vosk():
+    r = make(FakeTranscriber(fail=True))
+    r.accept(loud())
+    assert r.accept(quiet()) == "стим"
+
+
+def test_hallucination_dropped():
+    r = make(FakeTranscriber("Субтитры сделал DimaTorzok"))
+    r.accept(loud())
+    assert r.accept(quiet()) == ""
+
+
+def test_reset_clears_buffer():
+    tr = FakeTranscriber()
+    r = make(tr)
+    r.accept(loud())
+    r.reset()
+    r.accept(loud())
+    r.accept(quiet())
+    assert tr.calls == [2 * 8000]
+
+
+def test_buffer_capped():
+    tr = FakeTranscriber()
+    r = WhisperRecognizer(object(), tr, recognizer_factory=FakeVosk, max_seconds=0.5)
+    for _ in range(10):
+        r.accept(loud())
+    r.accept(quiet())
+    assert tr.calls == [16000]
+
+
+def test_transcriber_converts_audio():
+    np = pytest.importorskip("numpy")
+    seen = {}
+
+    class Model:
+        def __init__(self, name, **kw):
+            seen["init"] = (name, kw)
+
+        def transcribe(self, audio, **kw):
+            seen["audio"], seen["kw"] = audio, kw
+            return [SimpleNamespace(text=" Открой ", no_speech_prob=0.1),
+                    SimpleNamespace(text="мусор", no_speech_prob=0.9)], None
+
+    t = WhisperTranscriber("small", threads=2, model_factory=Model, download_root="m")
+    out = t.transcribe(array.array("h", [16384, -16384]).tobytes())
+    assert out == "Открой"
+    assert seen["init"] == ("small", dict(device="cpu", compute_type="int8", cpu_threads=2, download_root="m"))
+    assert seen["audio"].dtype == np.float32 and seen["audio"][0] == 0.5
+    assert seen["kw"]["language"] == "ru" and "Steam" in seen["kw"]["initial_prompt"]
+
+
+def test_make_recognizer_choice(monkeypatch):
+    import core.whisper_stt as w
+
+    def fake_init(self, model, sample_rate=16000, **kw):
+        self._rec, self.sample_rate = FakeVosk(), sample_rate
+
+    monkeypatch.setattr(w.Recognizer, "__init__", fake_init)
+    cfg = {"audio": {"sample_rate": 16000}}
+    assert type(make_recognizer(cfg, object())) is Recognizer
+
+    whisper_cfg = {**cfg, "stt": {"engine": "whisper", "whisper": {"model": "small"}}}
+    monkeypatch.setattr(w, "WhisperTranscriber", lambda **kw: FakeTranscriber())
+    assert isinstance(make_recognizer(whisper_cfg, object()), WhisperRecognizer)
+
+    def broken(**kw):
+        raise ImportError("No module named 'faster_whisper'")
+
+    monkeypatch.setattr(w, "WhisperTranscriber", broken)
+    assert type(make_recognizer(whisper_cfg, object())) is Recognizer

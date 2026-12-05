@@ -1,0 +1,5 @@
+# Распознавание команд через Whisper (русский + английские названия).
+# Модель скачивается при первом запуске в models/whisper/ (small ~500 МБ).
+-r requirements.txt
+faster-whisper>=1.1
+numpy>=1.26

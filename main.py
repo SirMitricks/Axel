@@ -136,10 +136,10 @@ def run_assistant(cfg: dict) -> int:
     speaker = Speaker.from_config(tts, listener=listener)
 
     try:
-        detectors = [WakeWordDetector(model, sr, wcfg.words)]
+        detectors = [WakeWordDetector(model, sr, wcfg.words, require_start=wcfg.require_start)]
         if en_model is not None:
             en_words = (cfg.get("wakeword") or {}).get("en_words", ["axel", "axle"])
-            detectors.append(WakeWordDetector(en_model, sr, en_words))
+            detectors.append(WakeWordDetector(en_model, sr, en_words, require_start=wcfg.require_start))
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1

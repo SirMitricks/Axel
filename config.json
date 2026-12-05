@@ -52,6 +52,7 @@
       "axle"
     ],
     "auto_pause": true,
-    "hotkey": "ctrl+alt+a"
+    "hotkey": "ctrl+alt+a",
+    "require_start": true
   }
 }

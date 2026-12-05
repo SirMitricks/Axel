@@ -72,6 +72,9 @@ class Intent:
     exact: bool = False
 
     def _has(self, words: list[str], stem: str) -> bool:
+        # «=слово» — только целое слово, даже если намерение сравнивает по основе
+        if stem.startswith("="):
+            return stem[1:] in words
         return stem in words if self.exact else any(w.startswith(stem) for w in words)
 
     def matches(self, words: list[str]) -> bool:
@@ -124,8 +127,10 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("open_folder", [("откр", w) for w in
                                ("загрузк", "документы", "рабоч", "папк", "изображени",
                                 "картинк", "музык", "видео")], folders.open_folder),
-        Intent("open_drive", [(v, "диск") for v in ("открой", "открыть", "открою")],
-               folders.open_folder, exact=True),
+        # «диск» целым словом, чтобы «открой дискорд» не стал диском
+        Intent("open_drive", [(v, f"={d}") for v in ("откр", "покаж", "зайди", "перейди")
+                              for d in ("диск", "диска", "диски", "диске", "дисков")],
+               folders.open_drive),
         Intent("open_browser", [(v, "браузер") for v in OPEN_RU] + [("браузер",)], _browser),
         Intent("time", [("котор", "час"), ("сколько", "врем"), ("врем",)], _time),
         Intent("date", [("како", "числ"), ("како", "сегодня", "ден"), ("дат",), ("числ",)], _date),

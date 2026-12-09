@@ -2,8 +2,10 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-models/
+models/*
+!models/README.md
 .pytest_cache/
 build/
 dist/
 *.spec
+logs/

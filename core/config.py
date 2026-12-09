@@ -55,6 +55,13 @@ DEFAULTS: dict[str, Any] = {
             },
         },
     },
+    # город для «какая погода» без города; None — Axel спросит или возьмёт последний
+    "weather": {"city": None},
+    "gui": {
+        "start_minimized": False,   # сразу в трей
+        "speak_typed": True,        # озвучивать ответы на команды, набранные текстом
+        "theme": "dark",
+    },
 }
 
 
@@ -87,3 +94,24 @@ def resolve_path(value: str | Path, root: Path = PROJECT_ROOT) -> Path:
     """Относительный путь из конфига → абсолютный от папки проекта."""
     p = Path(value)
     return p if p.is_absolute() else root / p
+
+
+def save_config(updates: dict[str, Any], path: str | Path | None = None) -> None:
+    """Записать изменения в config.json, сохранив остальные ключи файла.
+
+    updates сливается с тем, что уже лежит в файле (не с DEFAULTS), поэтому
+    в файл попадают только явно заданные настройки.
+    """
+    import os
+
+    path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+    data: dict[str, Any] = {}
+    if path.exists():
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f)
+    data = _merge(data, updates)
+    tmp = path.with_suffix(".json.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)

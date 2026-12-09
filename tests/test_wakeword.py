@@ -561,3 +561,20 @@ def test_cloud_stt_skipped_for_bare_wake_word():
              rec, FakeSpeaker(), lambda t, a: None)
     assert rec.skip_text("аксель") is True
     assert rec.skip_text("аксель открой") is False
+
+
+def test_button_activation_listens_without_wake_word():
+    """Кнопка «Слушать» в окне: следующая фраза — команда, без «Аксель»."""
+    loop, commands, speaker, beeps, states, _ = make_loop(words("открой", "браузер", None))
+    loop.request_activation()
+    loop.run()
+    assert commands == ["открой браузер"] and len(beeps) == 1
+    assert State.LISTENING in states and states[-1] == State.IDLE
+
+
+def test_button_activation_resumes_from_pause():
+    loop, commands, *_ = make_loop(words("громче", None))
+    loop.pause()
+    loop.request_activation()
+    loop.run()
+    assert commands == ["громче"] and not loop.paused

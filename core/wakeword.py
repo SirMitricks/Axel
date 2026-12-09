@@ -368,6 +368,7 @@ class WakeLoop:
         self._running = False
         self._stopped = False
         self._posted: "queue.Queue[Callable[[], None]]" = queue.Queue()
+        self._activate_requested = False
         self.state = State.IDLE
         if hasattr(recognizer, "skip_text"):
             # фраза из одного «Аксель» (после него пауза) — в облако не шлём
@@ -385,6 +386,14 @@ class WakeLoop:
             if not self._running:
                 break
             self._run_posted()
+            if self._activate_requested:
+                # кнопка «Слушать» в окне: как будто сказали «Аксель»
+                self._activate_requested = False
+                if self.paused:
+                    self.resume()
+                self.activate(itertools.chain([chunk], chunks))
+                self._set_state(State.PAUSED if self.paused else State.IDLE)
+                continue
             if self._check_busy():
                 continue  # микрофон пишет другая программа — не слушаем вообще
             if self.detector.feed(chunk):
@@ -469,6 +478,11 @@ class WakeLoop:
             except Exception:
                 log.exception("ошибка в отложенном действии")
             self.detector.reset()
+
+    def request_activation(self) -> None:
+        """Кнопка «Слушать» в окне: начать слушать команду без слова «Аксель».
+        Можно вызывать из любого потока; сработает на следующем куске звука."""
+        self._activate_requested = True
 
     def stop(self) -> None:
         self._running = False

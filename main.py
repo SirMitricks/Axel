@@ -4,6 +4,7 @@ Axel ждёт слово «Аксель», затем выполняет ком�
 «Аксель, стоп» или Ctrl+C — выход.
 
     python main.py               # основной режим
+    python main.py --gui         # окно и иконка в трее (или Axel.pyw)
     python main.py --echo        # этап 1: повторяет услышанное
     python main.py --devices     # список микрофонов
     python main.py --voices      # список голосов
@@ -25,8 +26,9 @@ from core.wakeword import check_vocabulary, make_start_verifier, MultiDetector, 
 from core import dispatcher
 from core.hotkey import start_hotkey
 from core.micbusy import other_app_uses_mic
-from commands import phrases
+from commands import phrases, reminders
 from core.whisper_stt import make_recognizer
+from core import diaglog
 
 STOP_WORDS = {"стоп", "выход", "хватит", "выключись", "отключись", "отбой"}
 
@@ -113,9 +115,31 @@ def grammar_recognizer(model, sample_rate: int, phrases: list[str]):
     return KaldiRecognizer(model, sample_rate, json.dumps(phrases + ["[unk]"]))
 
 
-def run_assistant(cfg: dict) -> int:
+class ConsoleUI:
+    """Куда Axel сообщает о событиях. Окно (gui/app.py) подставляет свой класс
+    с теми же методами; в консоли всё просто печатается."""
+
+    def on_state(self, state: State) -> None:
+        print(f"[{state.value}]")
+
+    def on_heard(self, text: str, alt: dict) -> None:
+        print(f"Вы: {text}" + (f"   [en: {alt['en']}]" if alt.get("en") else ""))
+
+    def on_reply(self, reply) -> None:
+        print(f"Axel: {reply.text}")
+
+    def on_loop(self, loop, speak) -> None:
+        """Цикл готов: окно может ставить паузу, слушать по кнопке, слать текст."""
+
+    def on_stop(self) -> None:
+        """Сказали «стоп»: консоль просто выходит, окно закрывается."""
+
+
+def run_assistant(cfg: dict, ui=None) -> int:
     """Основной режим: ждём «Аксель» (или «Axel»), затем выполняем команду.
-    Если есть английская модель, каждую команду слушают обе модели сразу."""
+    Если есть английская модель, каждую команду слушают обе модели сразу.
+    ui — куда сообщать о событиях (по умолчанию консоль)."""
+    ui = ui or ConsoleUI()
     audio, tts = cfg["audio"], cfg["tts"]
     try:
         model = load_model(resolve_path(cfg["vosk"]["model_path"]))
@@ -166,34 +190,44 @@ def run_assistant(cfg: dict) -> int:
         speaker.say(text, lang=lang)
 
     def on_command(text: str, alt: dict) -> bool:
-        print(f"Вы: {text}" + (f"   [en: {alt['en']}]" if alt.get("en") else ""))
+        ui.on_heard(text, alt)
         if is_stop(text, alt):
+            diaglog.event("ВЫХОД по команде %r", text)
             speak("До свидания")
             loop.stop()
-            return
+            ui.on_stop()
+            return False
         reply = dispatcher.respond(text, alt)
-        print(f"Axel: {reply.text}")
-        speech = getattr(reply, "speech", None) or reply.text
-        if speech:
-            speak(speech, reply.lang)
+        present(reply)
         return bool(getattr(reply, "expects_answer", False))
 
     def on_state(state: State) -> None:
-        print(f"[{state.value}]")
+        if state in (State.PAUSED, State.BUSY):
+            diaglog.event("РЕЖИМ %s", state.value)
+        ui.on_state(state)
 
     loop = WakeLoop(listener, detector, make_recognizer(cfg, model, PROJECT_ROOT), speaker,
                     on_command, config=wcfg, on_state=on_state, extra_recognizers=extra,
                     ask_phrase=lambda: phrases.say("wake_followup", "ru"),
                     mic_busy=other_app_uses_mic if wopts.get("auto_pause", True) else None)
     def present(reply) -> None:
-        print(f"Axel: {reply.text}")
+        ui.on_reply(reply)
         speech = getattr(reply, "speech", None) or reply.text
         if speech:
-            speak(speech, reply.lang)
+            try:
+                speak(speech, reply.lang)
+            except Exception as exc:  # голос не должен ронять цикл
+                diaglog.error("синтез речи", exc)
 
     if hasattr(dispatcher, "set_notifier"):
         # таймеры и напоминания звучат из своего потока — передаём в цикл
-        dispatcher.set_notifier(lambda reply: loop.post(lambda: present(reply)))
+        def on_event(reply) -> None:
+            reply.is_event = True  # окно покажет уведомление, если спрятано
+            loop.post(lambda: present(reply))
+        dispatcher.set_notifier(on_event)
+
+    reminders.start()
+    ui.on_loop(loop, speak)
 
     hotkey = wopts.get("hotkey", "ctrl+alt+a")
     if hotkey and start_hotkey(hotkey, loop.toggle_pause):
@@ -217,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wav", metavar="ФАЙЛ", help="распознать WAV-файл и выйти")
     parser.add_argument("--echo", action="store_true",
                         help="режим этапа 1: повторять услышанное без «Аксель»")
+    parser.add_argument("--gui", action="store_true", help="запустить окно с иконкой в трее")
     parser.add_argument("-v", "--verbose", action="store_true", help="подробный лог")
     args = parser.parse_args(argv)
 
@@ -247,6 +282,11 @@ def main(argv: list[str] | None = None) -> int:
         print(recognize_wav(model, args.wav))
         return 0
 
+    if args.gui:
+        from gui.app import run_gui
+        return run_gui(cfg, args.config)
+
+    diaglog.setup(cfg, "консоль")
     try:
         return run_echo(cfg) if args.echo else run_assistant(cfg)
     except KeyboardInterrupt:

@@ -82,7 +82,10 @@ def test_site_ru():
     assert found.name == "open_site"
 
 
-def test_russian_wins_and_answers_in_russian():
+def test_russian_wins_and_answers_in_russian(monkeypatch):
+    # ночью (0–4 ч) к времени добавляется «Уже поздно…» — тест не должен зависеть от часов
+    from commands import info
+    monkeypatch.setattr(info, "_late", lambda h, lang: "")
     reply = respond("который час", {"en": "what time is it"})
     assert reply.lang == "ru" and reply.text.endswith(("минута", "минуты", "минут", "часа", "час", "часов"))
 

@@ -1,0 +1,7 @@
+# Нейросетевой голос Silero (необязательно, около 200 МБ).
+# Без этих пакетов Axel говорит голосами Windows.
+# Колёса torch для Windows на PyPI собраны только под процессор, CUDA не нужна.
+-r requirements.txt
+torch>=2.4
+numpy>=1.26
+num2words>=0.5.13

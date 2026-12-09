@@ -1,0 +1,47 @@
+{
+  "audio": {
+    "device": "USB Audio Device",
+    "sample_rate": 16000,
+    "blocksize": 4000
+  },
+  "vosk": {
+    "model_path": "models/vosk-model-small-ru-0.22"
+  },
+  "stt": {
+    "engine": "google",
+    "google": {
+      "language": "ru-RU"
+    },
+    "yandex": {
+      "api_key_env": "YANDEX_SPEECHKIT_API_KEY",
+      "lang": "ru-RU"
+    },
+    "groq": {
+      "model": "whisper-large-v3-turbo",
+      "api_key_env": "GROQ_API_KEY",
+      "language": null
+    }
+  },
+  "tts": {
+    "engine": "silero",
+    "voice": "Pavel",
+    "voice_en": "Zira",
+    "rate": 180,
+    "volume": 1.0,
+    "silero": {
+      "model_dir": "models/silero",
+      "sample_rate": 48000,
+      "threads": 4,
+      "languages": {
+        "ru": {
+          "model": "v5_5_ru",
+          "speaker": "aidar"
+        },
+        "en": {
+          "model": "v3_en",
+          "speaker": "en_0"
+        }
+      }
+    }
+  }
+}

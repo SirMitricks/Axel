@@ -1,6 +1,6 @@
 {
   "audio": {
-    "device": null,
+    "device": "USB Audio Device",
     "sample_rate": 16000,
     "blocksize": 4000
   },

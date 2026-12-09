@@ -63,10 +63,18 @@ DEFAULT_APPS: dict[str, dict] = {
     "claude": {
         "title": "Claude",
         "title_en": "Claude",
-        "names": ["клод", "клауд", "клоуд", "claude"],
+        "names": ["клод", "клауд", "клоуд", "клад", "клод код", "клауд код", "клад код", "claude", "claude code"],
         "launch": [r"%LOCALAPPDATA%\AnthropicClaude\claude.exe"],
         "shortcut": "Claude",
         "process": "claude.exe",
+    },
+    "notepad": {
+        "title": "Блокнот",
+        "title_en": "Notepad",
+        "names": ["блокнот", "блокноте", "блокнотом", "notepad"],
+        "launch": [r"%SystemRoot%\System32\notepad.exe", r"%SystemRoot%\notepad.exe"],
+        "shortcut": "Notepad",
+        "process": "notepad.exe",
     },
     "vpnus": {
         "title": "VPN",
@@ -100,6 +108,12 @@ def load_apps(config_path: Path = _CONFIG) -> dict[str, dict]:
 
 def find_app(text: str, apps: dict[str, dict]) -> dict | None:
     """Найти программу по фразе. Сначала точное вхождение, потом похожее слово."""
+    found = find_app_named(text, apps)
+    return found[0] if found else None
+
+
+def find_app_named(text: str, apps: dict[str, dict]) -> tuple[dict, str] | None:
+    """Как find_app, но ещё возвращает, по какому названию нашли."""
     words = [w for w in text.split() if w not in COMMAND_WORDS]
     phrase = " ".join(words)
     if not phrase:
@@ -109,13 +123,33 @@ def find_app(text: str, apps: dict[str, dict]) -> dict | None:
                         key=lambda p: -len(p[0]))
     for name, app in candidates:
         if f" {name} " in f" {phrase} ":
-            return app
-    # нечёткое совпадение: Vosk мог распознать название чуть иначе
+            return app, name
+    # нечёткое совпадение: название распознано чуть иначе
     by_name = {n: a for n, a in candidates}
     for piece in [phrase] + words:
         match = difflib.get_close_matches(piece, by_name, n=1, cutoff=0.75)
         if match:
-            return by_name[match[0]]
+            return by_name[match[0]], match[0]
+    # по звучанию: кириллица ↔ латиница («стим» → Steam, «вижуал студио код» → VS Code)
+    hit = sound_match(words, by_name)
+    if hit:
+        return by_name[hit], hit
+    return None
+
+
+def sound_match(words: list[str], names) -> str | None:
+    """Ищем название, совпадающее по «скелету» звучания с 1–3 соседними словами фразы."""
+    from commands.fileops import sound_key
+    keys = {}
+    for n in names:
+        k = sound_key(n.replace(" ", ""))
+        if len(k) >= 3:
+            keys.setdefault(k, n)
+    for size in (3, 2, 1):
+        for i in range(len(words) - size + 1):
+            k = sound_key("".join(words[i:i + size]))
+            if len(k) >= 3 and k in keys:
+                return keys[k]
     return None
 
 
@@ -166,23 +200,32 @@ def _title(app: dict, lang: str) -> str:
 
 
 def _pick(text: str, alt_texts: list[str] | None) -> dict | None:
-    """Ищем программу в основной фразе, потом по очереди в текстах других моделей."""
+    """Ищем программу в основной фразе, потом по очереди в текстах других моделей.
+
+    Если русская фраза и модель названий указывают на разные программы,
+    берём более длинное (точное) название: «клад код» + names «claude code»
+    → Claude, а не VS Code по слову «код».
+    """
     apps = load_apps()
-    for candidate in [text, *(alt_texts or [])]:
-        if candidate:
-            app = find_app(candidate, apps)
-            if app is not None:
-                return app
-    return None
+    found = [f for f in (find_app_named(c, apps) for c in [text, *(alt_texts or [])] if c) if f]
+    if not found:
+        return None
+    first = found[0]
+    best = max(found, key=lambda f: len(f[1].split()))
+    return best[0] if len(best[1].split()) > len(first[1].split()) else first[0]
 
 
 def open_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
     app = _pick(text, alt_texts)
     if app is None:
         # Программы с таким именем нет, а сайт есть — открываем сайт.
-        from commands import web
+        from commands import fileops, web
         if web.pick_site(text, alt_texts):
             return web.open_site(text, lang, alt_texts)
+        # «открой ридми» — может, это файл
+        found = fileops.open_file(text, lang, alt_texts, quiet=True)
+        if found is not None:
+            return found
         return say("unknown_app", lang)
     if _launch(app):
         return say("open_app", lang, title=_title(app, lang))
@@ -203,3 +246,17 @@ def close_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -
         return say("not_running", lang, title=_title(app, lang))
     _taskkill(process)
     return say("close_app", lang, title=_title(app, lang))
+
+
+def app_exe(app: dict) -> str | None:
+    """Путь к exe программы (первый существующий вариант запуска), без аргументов."""
+    for option in app.get("launch", []):
+        if isinstance(option, str) and option.startswith("uri:"):
+            continue
+        cmd = [option] if isinstance(option, str) else list(option)
+        if len(cmd) > 1:  # Discord: Update.exe --processStart — файл так не передать
+            continue
+        exe = _expand(cmd[0])
+        if Path(exe).exists():
+            return exe
+    return None

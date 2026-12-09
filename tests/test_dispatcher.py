@@ -83,9 +83,12 @@ def test_site_ru():
 
 
 def test_russian_wins_and_answers_in_russian(monkeypatch):
-    # ночью (0–4 ч) к времени добавляется «Уже поздно…» — тест не должен зависеть от часов
+    # фиксируем дневное время: ночью к ответу добавляется «Ночь на дворе…»
+    from datetime import datetime
     from commands import info
-    monkeypatch.setattr(info, "_late", lambda h, lang: "")
+    real = info.time_reply_live
+    monkeypatch.setattr(info, "time_reply_live",
+                        lambda now=None, lang="ru": real(datetime(2026, 12, 5, 14, 30), lang))
     reply = respond("который час", {"en": "what time is it"})
     assert reply.lang == "ru" and reply.text.endswith(("минута", "минуты", "минут", "часа", "час", "часов"))
 

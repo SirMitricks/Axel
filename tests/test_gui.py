@@ -173,3 +173,17 @@ def test_settings_rejects_bad_hotkey(qapp, tmp_path):
     dlg.hotkey.setText("ctrl+???")
     dlg.accept()
     assert not path.exists()
+
+
+def test_settings_keeps_microphone_by_name(qapp, tmp_path, monkeypatch):
+    import json
+    from core.config import load_config
+    from gui import settings
+    monkeypatch.setattr(settings, "_input_devices",
+                        lambda: [(1, "USB Audio Device"), (5, "USB Audio Device"), (2, "FaceCam 1000X")])
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"audio": {"device": "USB Audio"}}), encoding="utf-8")
+    dlg = settings.SettingsDialog(load_config(path), path)
+    assert dlg.mic.count() == 3 and dlg.mic.currentData() == "USB Audio Device"
+    dlg.accept()
+    assert json.loads(path.read_text(encoding="utf-8"))["audio"]["device"] == "USB Audio Device"

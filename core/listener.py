@@ -18,6 +18,44 @@ log = logging.getLogger(__name__)
 Device = Union[int, str, None]
 
 
+# порядок звуковых драйверов Windows: MME и DirectSound принимают 16 кГц,
+# WASAPI в общем режиме работает только на родной частоте устройства
+HOSTAPI_PRIORITY = ("MME", "Windows DirectSound", "Windows WASAPI", "Windows WDM-KS")
+
+
+def resolve_device(device: Device, devices: Optional[list] = None,
+                   hostapis: Optional[list] = None) -> Device:
+    """Номер микрофона по части названия.
+
+    Windows показывает один и тот же микрофон несколько раз, через разные
+    драйверы. Поэтому sounddevice с одним названием отвечает ошибкой
+    «несколько устройств». Здесь из подходящих выбирается одно, с драйвером
+    по HOSTAPI_PRIORITY. Если ничего не подошло — микрофон по умолчанию (None).
+    """
+    if not isinstance(device, str) or not device.strip():
+        return device
+    if devices is None or hostapis is None:
+        import sounddevice as sd
+
+        devices, hostapis = list(sd.query_devices()), list(sd.query_hostapis())
+    wanted = device.strip().lower()
+    matches = [
+        (i, d) for i, d in enumerate(devices)
+        if d.get("max_input_channels", 0) > 0 and wanted in d["name"].lower()
+    ]
+    if not matches:
+        log.warning("микрофон %r не найден, беру микрофон по умолчанию", device)
+        return None
+
+    def rank(item):
+        name = hostapis[item[1]["hostapi"]]["name"] if hostapis else ""
+        return HOSTAPI_PRIORITY.index(name) if name in HOSTAPI_PRIORITY else len(HOSTAPI_PRIORITY)
+
+    index, info = min(matches, key=rank)
+    log.info("микрофон: %s (№%d)", info["name"], index)
+    return index
+
+
 def _sounddevice_stream(**kwargs):
     import sounddevice as sd
 
@@ -59,10 +97,13 @@ class Listener:
     def start(self) -> "Listener":
         if self._stream is not None:
             return self
+        device = self.device
+        if isinstance(device, str) and self._stream_factory is _sounddevice_stream:
+            device = resolve_device(device)
         self._stream = self._stream_factory(
             samplerate=self.sample_rate,
             blocksize=self.blocksize,
-            device=self.device,
+            device=device,
             dtype="int16",
             channels=1,
             callback=self._callback,

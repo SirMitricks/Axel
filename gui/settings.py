@@ -43,9 +43,16 @@ class SettingsDialog(QDialog):
         f = QFormLayout(voice)
         self.mic = QComboBox()
         self.mic.addItem("Микрофон Windows по умолчанию", None)
-        for idx, name in _input_devices():
-            self.mic.addItem(f"{idx}: {name}", idx)
+        # по названию, а не номеру: номера меняются, а одно название Windows
+        # показывает несколько раз (MME, DirectSound, WASAPI) — см. listener.resolve_device
+        names = list(dict.fromkeys(name for _, name in _input_devices()))
         cur = cfg["audio"].get("device")
+        if isinstance(cur, str) and cur and not any(cur.lower() in n.lower() for n in names):
+            names.insert(0, cur)
+        for name in names:
+            self.mic.addItem(name, name)
+        if isinstance(cur, str) and cur:
+            cur = next((n for n in names if cur.lower() in n.lower()), cur)
         for i in range(self.mic.count()):
             if self.mic.itemData(i) == cur:
                 self.mic.setCurrentIndex(i)

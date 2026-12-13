@@ -2,7 +2,7 @@
   "audio": {
     "device": "USB Audio Device",
     "sample_rate": 16000,
-    "blocksize": 4000
+    "blocksize": 1600
   },
   "vosk": {
     "model_path": "models/vosk-model-small-ru-0.22",
@@ -52,6 +52,7 @@
       "эксель"
     ],
     "beep": true,
+    "end_silence": 0.5,
     "command_timeout": 5,
     "max_command_seconds": 10,
     "ask_replies": [

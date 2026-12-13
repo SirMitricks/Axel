@@ -578,3 +578,25 @@ def test_button_activation_resumes_from_pause():
     loop.request_activation()
     loop.run()
     assert commands == ["громче"] and not loop.paused
+
+
+class QuietAwareRecognizer(FakeRecognizer):
+    """Нули — тишина: текст не меняется, а фразу Vosk сам не закрывает."""
+
+    def accept(self, chunk):
+        if set(chunk) <= {0}:
+            return None
+        return super().accept(chunk)
+
+
+def test_phrase_ends_after_short_quiet_without_waiting_for_vosk():
+    tenth = b"\0" * 3200  # 0.1 с тишины при 16 кГц
+    stream = words("аксель", "открой", "телеграм") + [tenth] * 6 + words("лишнее")
+    listener = FakeListener(stream)
+    commands = []
+    loop = WakeLoop(listener, WakeWordDetector(None, recognizer_factory=FakeGrammarRec),
+                    QuietAwareRecognizer(), FakeSpeaker(), lambda t, a: commands.append(t),
+                    config=WakeConfig(end_silence=0.5), beep=lambda f, ms: None,
+                    clock=TickClock())
+    loop.run()
+    assert commands[0] == "открой телеграм"

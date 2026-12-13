@@ -60,6 +60,10 @@ class WakeConfig:
     max_command_seconds: float = 10.0
     # «Аксель» засчитывается, только если фраза с него начинается
     require_start: bool = True
+    # конец команды: частичный текст не меняется столько секунд звука.
+    # Vosk сам ждёт ~0.75–1 с тишины; 0 — полагаться только на Vosk
+    end_silence: float = 0.5
+    sample_rate: int = 16000
 
     @classmethod
     def from_dict(cls, data: Optional[dict]) -> "WakeConfig":
@@ -313,10 +317,25 @@ def is_resume_command(text: str) -> bool:
 
 
 def default_beep(freq: int, ms: int) -> None:
+    """Сигнал в отдельном потоке: winsound.Beep блокирует, а слушать надо сразу."""
     if sys.platform == "win32":
+        import threading
         import winsound
 
-        winsound.Beep(freq, ms)
+        threading.Thread(target=winsound.Beep, args=(freq, ms), daemon=True).start()
+
+
+def _timing(message: str, *args) -> None:
+    """Замеры задержек — в общий лог и в logs/axel-diagnostics.log, если он есть."""
+    log.info(message, *args)
+    try:
+        from core import diaglog
+    except Exception:
+        return
+    try:
+        diaglog.event(message, *args)
+    except Exception:
+        pass
 
 
 class WakeLoop:
@@ -369,6 +388,8 @@ class WakeLoop:
         self._stopped = False
         self._posted: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self._activate_requested = False
+        self._t_text: Optional[float] = None
+        self._t_end: Optional[float] = None
         self.state = State.IDLE
         if hasattr(recognizer, "skip_text"):
             # фраза из одного «Аксель» (после него пауза) — в облако не шлём
@@ -500,6 +521,8 @@ class WakeLoop:
             chunks = self.listener.chunks()
         self._set_state(State.LISTENING)
         self._reset_recognizers()
+        t_wake = time.perf_counter()
+        self._t_text = self._t_end = None
         if self.cfg.beep:
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
 
@@ -526,11 +549,18 @@ class WakeLoop:
             self.pause()
             return text
         self._set_state(State.EXECUTING)
+        t_cmd = time.perf_counter()
         try:
             wants_answer = self.on_command(text, alt)
         except Exception:  # одна сломанная команда не должна ронять цикл
             log.exception("ошибка при выполнении команды %r", text)
             wants_answer = False
+        t_text = self._t_text or t_cmd
+        _timing("задержки: «Аксель»→текст %.2f с (распознавание после конца фразы %s),"
+                " выполнение и ответ %.2f с",
+                t_text - t_wake,
+                f"{t_text - self._t_end:.2f} с" if self._t_end else "по паузе Vosk",
+                time.perf_counter() - t_cmd)
         if wants_answer and not self._stopped:
             # Axel задал вопрос («Заменить?») — слушаем ответ без «Аксель»
             self._await_answer(chunks)
@@ -596,7 +626,7 @@ class WakeLoop:
         for chunk in chunks:
             final = self._feed(chunk)
             if final and strip_wake_word(final, self.detector.words):
-                return strip_wake_word(final, self.detector.words)
+                return self._done(strip_wake_word(final, self.detector.words))
             if strip_wake_word(self.recognizer.partial(), self.detector.words):
                 return self._finish_phrase(chunks)
             if self._clock() >= start_deadline:
@@ -605,13 +635,29 @@ class WakeLoop:
 
     def _finish_phrase(self, chunks: Iterator[bytes]) -> str:
         deadline = self._clock() + self.cfg.max_command_seconds
+        last_partial, still = self.recognizer.partial(), 0.0
+        bytes_per_sec = self.cfg.sample_rate * 2
         for chunk in chunks:
             final = self._feed(chunk)
             if final is not None:
-                return strip_wake_word(final, self.detector.words)
+                return self._done(strip_wake_word(final, self.detector.words))
+            partial = self.recognizer.partial()
+            if partial != last_partial:
+                last_partial, still = partial, 0.0
+            else:
+                still += len(chunk) / bytes_per_sec
+            if self.cfg.end_silence and still >= self.cfg.end_silence:
+                # слова не прибавляются — фраза кончилась, не ждём Vosk
+                self._t_end = time.perf_counter()
+                return self._done(strip_wake_word(self.recognizer.final(), self.detector.words))
             if self._clock() >= deadline:
                 break
-        return strip_wake_word(self.recognizer.partial(), self.detector.words)
+        return self._done(strip_wake_word(self.recognizer.final(), self.detector.words))
+
+    def _done(self, text: str) -> str:
+        """Запомнить, когда команда распознана (для замера задержек)."""
+        self._t_text = time.perf_counter()
+        return text
 
 
 # Как облачный распознаватель или английская модель может записать «Аксель»

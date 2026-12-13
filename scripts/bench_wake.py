@@ -89,6 +89,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--blocksize", type=int, default=None)
     ap.add_argument("--no-preroll", action="store_true")
+    ap.add_argument("--end-silence", type=float, default=None,
+                    help="0 — ждать конца фразы от Vosk, как раньше")
     args = ap.parse_args()
 
     cfg = load_config()
@@ -96,10 +98,13 @@ def main() -> int:
     bs = args.blocksize or cfg["audio"]["blocksize"]
     model = load_model(resolve_path(cfg["vosk"]["model_path"]))
     wcfg = WakeConfig.from_dict(cfg.get("wakeword"))
+    if args.end_silence is not None:
+        wcfg.end_silence = args.end_silence
     rec = make_recognizer(cfg, model, resolve_path("."))
     print(f"распознаватель: {type(rec).__name__}"
           f"{' + ' + type(rec.transcriber).__name__ if hasattr(rec, 'transcriber') else ''},"
-          f" чанк {bs * 1000 // sr} мс, preroll {'выкл' if args.no_preroll else 'вкл'}")
+          f" чанк {bs * 1000 // sr} мс, preroll {'выкл' if args.no_preroll else 'вкл'},"
+          f" конец фразы {'Vosk' if not wcfg.end_silence else f'{wcfg.end_silence} с тишины'}")
 
     tmp = tempfile.mkdtemp()
     for i, (say, expect) in enumerate(PHRASES):
@@ -134,6 +139,16 @@ def main() -> int:
                 marks["stt"] = time.perf_counter() - t
             return res
         rec.accept = accept
+        orig_final = rec.final
+
+        def final(_o=orig_final):
+            t = time.perf_counter()
+            res = _o()
+            if res and "end_chunk" not in marks:
+                marks["end_chunk"] = idx[0]
+                marks["stt"] = time.perf_counter() - t
+            return res
+        rec.final = final
 
         got = []
         clock_t = [0.0]
@@ -156,6 +171,7 @@ def main() -> int:
         loop.listener.chunks = lambda timeout=None: ticking()
         loop.run()
         rec.accept = orig_accept
+        rec.final = orig_final
 
         text = got[0] if got else ""
         ok = text.split()[:1] == [expect]

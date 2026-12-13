@@ -177,11 +177,11 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "random_number": ["Случайное число: {n}", "Пусть будет {n}", "Выпало {n}", "Держи: {n}"],
         "abilities": ["Я умею: говорить время и дату, открывать и закрывать программы, браузер и сайты, "
                       "создавать файлы, открывать папки, переносить, копировать, переименовывать и удалять файлы, "
-                      "ставить таймер, управлять музыкой и громкостью, искать в Гугле и на Ютубе, подбрасывать монетку и называть "
-                      "случайное число",
+                      "ставить таймер и напоминания, вести заметки, считать, говорить погоду, управлять музыкой и громкостью, "
+                      "искать в Гугле и на Ютубе, делать скриншоты, блокировать и выключать компьютер",
                       "Могу открыть программу или сайт, создать документ, перенести файл на флешку, "
                       "поставить таймер, сказать время. Просто попроси",
-                      "Время, дата, программы, сайты, поиск, музыка, файлы, папки, таймер, монетка и кубик. Что попробуем?",
+                      "Время, дата, погода, программы, сайты, поиск, музыка, файлы, заметки, напоминания, калькулятор, таймер, монетка. Что попробуем?",
                       "Открываю программы и сайты, работаю с файлами и папками, засекаю время и помогаю "
                       "решить спор монеткой"],
         # Для этапа 2 (core/wakeword.py): переспрос после тишины и приветствие при запуске.
@@ -337,8 +337,8 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "dice": ["You rolled {n}", "The die says {n}", "Rolled it, {n}", "It's a {n}"],
         "random_number": ["Random number: {n}", "Let's go with {n}", "I got {n}", "Here you go: {n}"],
         "abilities": ["I can tell the time and date, open and close apps, the browser and sites, create files, "
-                      "open folders, move, copy, rename and delete files, set timers, flip a coin and pick "
-                      "a random number",
+                      "open folders, move, copy, rename and delete files, set timers and reminders, take notes, "
+                      "do math, check the weather and take screenshots",
                       "I can open an app or a site, create a document, move a file to a flash drive, set a "
                       "timer, tell the time. Just ask",
                       "Time, date, apps, sites, files, folders, timers, coins and dice. What shall we try?",
@@ -350,6 +350,12 @@ PHRASES: dict[str, dict[str, list[str]]] = {
                     "Axel here, call me anytime", "Ready to work"],
     },
 }
+
+
+from commands.phrases_extra import EXTRA as _EXTRA  # noqa: E402
+
+for _lang, _items in _EXTRA.items():
+    PHRASES[_lang].update(_items)
 
 
 def part_of_day(hour: int) -> str:

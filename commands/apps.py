@@ -76,6 +76,61 @@ DEFAULT_APPS: dict[str, dict] = {
         "shortcut": "Notepad",
         "process": "notepad.exe",
     },
+    # Встроенные программы Windows
+    "calculator": {
+        "title": "Калькулятор",
+        "title_en": "Calculator",
+        "names": ["калькулятор", "калькулятора", "калькулятором", "calculator", "calc"],
+        "launch": [r"%SystemRoot%\System32\calc.exe"],
+        "process": "CalculatorApp.exe",
+    },
+    "explorer": {
+        "title": "Проводник",
+        "title_en": "File Explorer",
+        "names": ["проводник", "проводника", "explorer", "file explorer", "мой компьютер", "этот компьютер"],
+        "launch": [r"%SystemRoot%\explorer.exe"],
+        "process": "explorer.exe",
+        "no_close": True,  # закрыть explorer.exe — значит убрать панель задач
+    },
+    "taskmgr": {
+        "title": "Диспетчер задач",
+        "title_en": "Task Manager",
+        "names": ["диспетчер задач", "диспетчер", "task manager"],
+        "launch": [r"%SystemRoot%\System32\Taskmgr.exe"],
+        "process": "Taskmgr.exe",
+    },
+    "settings": {
+        "title": "Параметры Windows",
+        "title_en": "Windows Settings",
+        "names": ["параметры windows", "параметры виндовс", "параметры", "настройки windows",
+                  "настройки виндовс", "настройки компьютера", "windows settings"],
+        "launch": ["uri:ms-settings:"],
+        "process": "SystemSettings.exe",
+    },
+    "control": {
+        "title": "Панель управления",
+        "title_en": "Control Panel",
+        "names": ["панель управления", "панель управлению", "control panel"],
+        "launch": [r"%SystemRoot%\System32\control.exe"],
+        "process": "control.exe",
+        "no_close": True,
+    },
+    "paint": {
+        "title": "Paint",
+        "title_en": "Paint",
+        "names": ["paint", "пэйнт", "пейнт", "паинт", "пайнт"],
+        "launch": [r"%SystemRoot%\System32\mspaint.exe",
+                   r"%LOCALAPPDATA%\Microsoft\WindowsApps\mspaint.exe", "uri:ms-paint:"],
+        "process": "mspaint.exe",
+    },
+    "cmd": {
+        "title": "Командная строка",
+        "title_en": "Command Prompt",
+        "names": ["командная строка", "командную строку", "командной строки", "консоль", "cmd",
+                  "терминал", "terminal", "command prompt"],
+        "launch": [r"%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe", r"%SystemRoot%\System32\cmd.exe"],
+        "process": "WindowsTerminal.exe",
+    },
     "vpnus": {
         "title": "VPN",
         "title_en": "VPN",
@@ -241,6 +296,8 @@ def close_app(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -
     app = _pick(text, alt_texts)
     if app is None:
         return say("unknown_app", lang)
+    if app.get("no_close"):
+        return say("no_close", lang, title=_title(app, lang))
     process = app["process"]
     if not is_running(process):
         return say("not_running", lang, title=_title(app, lang))

@@ -23,7 +23,9 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from commands import apps, extras, fileops, files, folders, info, media, search, web
+from commands import (apps, calc, chat, custom, extras, fileops, files, folders, info, media,
+                      notes, reminders, search, system, ui, weather, web)
+from core import diaglog
 from commands.phrases import say
 from core.context import CONTEXT
 
@@ -121,8 +123,87 @@ CLOSE_RU = ("закр", "заверш", "выйд")
 OPEN_EN = ("open", "launch", "start", "run")
 CLOSE_EN = ("close", "quit", "exit", "kill")
 
+# Новые команды (этап 5). Стоят первыми: их слова конкретнее старых
+# («удали заметки» — не файл, «создай напоминание» — не документ).
+EXTRA_RU = [
+    Intent("ui_hide", [("спрячь",), ("скрой", "окн"), ("сверн", "себя"), ("сверн", "окно", "акс")],
+           ui.hide_window),
+    Intent("ui_show", [("покажи", "окно"), ("покажи", "себя"), ("откр", "окно"), ("покажись",)],
+           ui.show_window),
+    Intent("ui_settings", [("откр", "настройк"), ("покаж", "настройк"), ("откр", "параметр")],
+           ui.open_settings),
+    Intent("reminder_cancel", [("отмен", "напомин"), ("удал", "напомин"), ("очист", "напомин"),
+                               ("убер", "напомин")], reminders.cancel_reminders),
+    Intent("reminder_list", [("какие", "напомин"), ("список", "напомин"), ("мои", "напомин"),
+                             ("покажи", "напомин"), ("прочит", "напомин"), ("есть", "напомин")],
+           reminders.list_reminders),
+    Intent("reminder_set", [("напомн",), ("напомин",)], reminders.set_reminder),
+    Intent("notes_delete", [("удал", "заметк"), ("очист", "заметк"), ("стер", "заметк"), ("сотри", "заметк")],
+           notes.delete_notes),
+    Intent("notes_read", [("прочит", "заметк"), ("что", "заметк"), ("покажи", "заметк"), ("мои", "заметк"),
+                          ("какие", "заметк"), ("откр", "заметк"), ("зачитай", "заметк")], notes.read_notes),
+    Intent("notes_add", [("запиш",), ("запомн",), ("заметк",)], notes.add_note),
+    Intent("weather", [("погод",), ("зонт",), ("дожд", "будет"), ("градус", "улиц"), ("температур", "улиц"),
+                       ("осадк",)], weather.weather),
+    Intent("power_cancel", [("отмен", "выключ"), ("отмен", "перезагр"), ("не", "выключай")],
+           system.cancel_power),
+    Intent("power", [("выключ", "=компьютер"), ("выключ", "=комп"), ("выключ", "=пк"), ("перезагру",),
+                     ("перезапусти", "компьютер"), ("заверш", "работ")], system.power),
+    Intent("sleep", [("спящ",), ("усыпи",), ("=засыпай",)], system.sleep),
+    Intent("lock", [("заблок",), ("блокир",)], system.lock),
+    Intent("minimize_all", [("сверн",), ("покажи", "рабочий", "стол")], system.minimize_all),
+    Intent("screenshot", [("скриншот",), ("скрин",), ("снимок", "экран"), ("сфоткай", "экран")],
+           system.screenshot),
+    Intent("bin_empty", [("очист", "корзин"), ("опустош", "корзин"), ("удал", "корзин"), ("вычист", "корзин")],
+           system.empty_bin),
+    Intent("bin_open", [("корзин",)], system.open_bin),
+    Intent("sys_status", [("загрузк", "процесс"), ("загрузк", "памят"), ("загруж", "компьют"),
+                          ("нагрузк",), ("оперативк",), ("сколько", "памят"), ("загрузк", "компьют")],
+           system.status),
+    Intent("calc", [("сколько", "будет"), ("посчита",), ("подсчита",), ("вычисл",), ("умнож",),
+                    ("корень", "=из"), ("процент", "=от"), ("=плюс",), ("раздели", "=на"),
+                    ("подели", "=на"), ("квадрат",)], calc.calculate),
+    Intent("chat_how", [("как", "дела"), ("как", "=ты"), ("как", "поживаешь"), ("как", "жизнь")], chat.how_are_you),
+    Intent("chat_thanks", [("спасиб",), ("благодар",)], chat.thanks),
+    Intent("chat_joke", [("шутк",), ("анекдот",), ("пошути",), ("рассмеши",)], chat.joke),
+    Intent("chat_who", [("=кто", "=ты"), ("как", "тебя", "зовут"), ("твое", "имя")], chat.who),
+    Intent("chat_praise", [("молодец",), ("умниц",), ("красав",), ("=круто",)], chat.praise),
+]
+EXTRA_EN = [
+    Intent("ui_hide", [("hide",)], ui.hide_window, exact=True),
+    Intent("ui_show", [("show", "window"), ("show", "yourself")], ui.show_window, exact=True),
+    Intent("ui_settings", [("settings",)], ui.open_settings, exact=True),
+    Intent("reminder_cancel", [("cancel", "reminders"), ("delete", "reminders"), ("cancel", "reminder"),
+                               ("clear", "reminders")], reminders.cancel_reminders, exact=True),
+    Intent("reminder_list", [("my", "reminders"), ("what", "reminders"), ("list", "reminders"),
+                             ("show", "reminders")], reminders.list_reminders, exact=True),
+    Intent("reminder_set", [("remind",), ("reminder",)], reminders.set_reminder, exact=True),
+    Intent("notes_delete", [("delete", "notes"), ("clear", "notes"), ("delete", "note")], notes.delete_notes,
+           exact=True),
+    Intent("notes_read", [("read", "notes"), ("my", "notes"), ("show", "notes"), ("read", "my", "notes")],
+           notes.read_notes, exact=True),
+    Intent("notes_add", [("note",), ("write", "down"), ("remember",)], notes.add_note, exact=True),
+    Intent("weather", [("weather",), ("umbrella",), ("rain",), ("temperature",)], weather.weather, exact=True),
+    Intent("power_cancel", [("cancel", "shutdown"), ("cancel", "restart")], system.cancel_power, exact=True),
+    Intent("power", [("shut", "down"), ("shutdown",), ("restart",), ("reboot",)], system.power, exact=True),
+    Intent("sleep", [("sleep",)], system.sleep, exact=True),
+    Intent("lock", [("lock",)], system.lock, exact=True),
+    Intent("minimize_all", [("minimize",), ("show", "desktop")], system.minimize_all, exact=True),
+    Intent("screenshot", [("screenshot",), ("screen", "shot")], system.screenshot, exact=True),
+    Intent("bin_empty", [("empty", "bin"), ("empty", "recycle"), ("empty", "trash")], system.empty_bin,
+           exact=True),
+    Intent("sys_status", [("cpu",), ("memory",), ("ram",), ("system", "load")], system.status, exact=True),
+    Intent("calc", [("plus",), ("times",), ("multiplied",), ("divided",), ("calculate",), ("square", "root"),
+                    ("percent", "of")], calc.calculate, exact=True),
+    Intent("chat_how", [("how", "are", "you")], chat.how_are_you, exact=True),
+    Intent("chat_thanks", [("thanks",), ("thank",)], chat.thanks, exact=True),
+    Intent("chat_joke", [("joke",), ("funny",)], chat.joke, exact=True),
+    Intent("chat_who", [("who", "are", "you"), ("your", "name")], chat.who, exact=True),
+    Intent("chat_praise", [("good", "job"), ("well", "done"), ("awesome",)], chat.praise, exact=True),
+]
+
 INTENTS: dict[str, list[Intent]] = {
-    "ru": [
+    "ru": EXTRA_RU + [
         Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
                            ("переимен",), ("перемен",), ("удал",), ("=вдали",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),
@@ -181,7 +262,7 @@ INTENTS: dict[str, list[Intent]] = {
         Intent("open_app", [(v,) for v in OPEN_RU], apps.open_app),
         Intent("greeting", [("привет",), ("здравств",), ("добрый",), ("доброе",)], _greeting),
     ],
-    "en": [
+    "en": EXTRA_EN + [
         Intent("file_op", [("move",), ("copy",), ("rename",), ("delete",), ("remove",), ("trash",)],
                fileops.file_op, exact=True),
         Intent("create_file", [("create",), ("make", "file"), ("new", "file")], files.create_file,
@@ -237,6 +318,7 @@ def detect(text: str, lang: str = "ru") -> tuple[Intent | None, str]:
 
 
 def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
+    _trace["intent"] = intent.name
     try:
         result = intent.handler(text, lang, alt_texts)
         text_out, speech = result if isinstance(result, tuple) else (result, None)
@@ -248,8 +330,19 @@ def _run(intent: Intent, text: str, lang: str, alt_texts: list[str]) -> Reply:
         return _error_reply(exc, lang)
 
 
-def respond(text: str, alt: dict[str, str] | None = None) -> Reply:
-    return _finish(_respond(text, alt))
+# Что выбрал разбор для последней команды — для диагностического лога.
+_trace: dict[str, str] = {}
+
+
+def respond(text: str, alt: dict[str, str] | None = None, source: str = "голос") -> Reply:
+    import time
+    _trace.clear()
+    _trace["intent"] = "?"
+    start = time.perf_counter()
+    reply = _finish(_respond(text, alt))
+    diaglog.command(text, alt, _trace.get("intent", "?"), reply.lang, reply.text,
+                    time.perf_counter() - start, source)
+    return reply
 
 
 def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
@@ -263,10 +356,13 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
             except Exception as exc:
                 return _error_reply(exc, pending.lang)
             if answer is not None:
-                return Reply(answer, pending.lang)
+                _trace["intent"] = "ответ на вопрос"
+                shown, speech = answer if isinstance(answer, tuple) else (answer, None)
+                return Reply(shown, pending.lang, speech)
         for raw, lang in ((text, "ru"), (alt.get("en", ""), "en")):
             choice = pending.match(normalize(raw, lang)) if raw else None
             if choice is not None:
+                _trace["intent"] = "ответ на вопрос"
                 try:
                     result = choice.handler()
                     if not result and pending.free is not None:
@@ -275,6 +371,12 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
                 except Exception as exc:
                     return _error_reply(exc, pending.lang)
         # не ответ на вопрос — считаем новой командой
+    # свои команды из config.json важнее встроенных
+    own = custom.find(text) or (custom.find(alt["en"]) if alt.get("en") else None)
+    if own is not None:
+        _trace["intent"] = "своя команда: " + own["phrases"][0]
+        return Reply(custom.run(own, "ru"), "ru")
+
     names = normalize(alt["names"], "en") if alt.get("names") else ""
     en_text = normalize(alt["en"], "en") if alt.get("en") else ""
 
@@ -292,6 +394,7 @@ def _respond(text: str, alt: dict[str, str] | None = None) -> Reply:
     if search.is_question(clean):
         return _run(Intent("question", [], search.ask_web), clean, "ru", [])
 
+    _trace["intent"] = "не понял"
     return Reply(say("unknown", "ru"), "ru")
 
 
@@ -299,6 +402,7 @@ def _error_reply(exc: Exception, lang: str) -> Reply:
     """Ошибка: подробности — в логе и на экране, голосом — коротко, без текста исключения."""
     import logging
     logging.getLogger(__name__).exception("команда упала")
+    diaglog.error(f"команда {_trace.get('intent', '?')} упала: {exc!r}", exc)
     spoken = say("error_short", lang)
     return Reply(f"{spoken} ({exc})", lang, spoken)
 

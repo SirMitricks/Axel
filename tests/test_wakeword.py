@@ -657,3 +657,20 @@ def test_answer_to_question_waits_longer_than_command_timeout():
     loop.on_command = on_command
     loop.run()
     assert answers == ["создай", "презентацию"]
+
+
+def test_pause_button_cancels_listening_started_by_listen_button():
+    """«Слушать», потом «Пауза» — фраза без «Аксель» не выполняется."""
+    loop, commands, speaker, beeps, states, _ = make_loop(words("тишина"))
+    stream = iter(words("открой", "браузер", None, "время", None))
+
+    def chunks_with_pause():
+        for i, c in enumerate(stream):
+            if i == 1:
+                loop.toggle_pause()  # нажали «Пауза» во время прослушивания
+            yield c
+    loop.listener.stream = chunks_with_pause()
+    loop.request_activation()
+    loop.run()
+    assert commands == []
+    assert loop.paused

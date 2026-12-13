@@ -453,3 +453,11 @@ def test_engine_from_config_uses_gender(monkeypatch, tmp_path):
     assert eng.fallback.wanted == {"ru": "Irina", "en": "Zira"}
     eng.say("Hello", "en")
     assert eng.primary._models["en"].calls[-1][1] == "en_0"
+
+
+def test_split_sentences_for_faster_first_sound():
+    from core.speaker import split_sentences
+    assert split_sentences("Создал презентацию «Новая». Папка: Рабочий стол на диске") == [
+        "Создал презентацию «Новая».", "Папка: Рабочий стол на диске"]
+    assert split_sentences("Привет! Как дела?") == ["Привет! Как дела?"]
+    assert split_sentences("Число 2.5 больше двух") == ["Число 2.5 больше двух"]

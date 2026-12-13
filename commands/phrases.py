@@ -78,6 +78,9 @@ PHRASES: dict[str, dict[str, list[str]]] = {
         "search_what": ["Что поискать?", "Скажи, что найти", "А что искать?", "Какой запрос?"],
         "error_short": ["Не получилось, что-то пошло не так", "Упс, не вышло. Подробности в окне",
                         "Команда не выполнилась, ошибку записал в лог", "Не смог это сделать, извини"],
+        # для речи, когда имя стандартное и длинное («Новая презентация Microsoft PowerPoint (2)»)
+        "file_created_short": ["Создал {what}. Папка: {where}", "Готово, {what} в папке {where}",
+                               "Сделал {what}, папка {where}", "Готово: {what}, папка {where}"],
         "file_created": ["Создал {what} «{name}». Папка: {where}", "Готово: {what} «{name}», лежит в папке {where}",
                          "{what} «{name}» уже ждёт тебя. Папка: {where}", "Сделал {what} «{name}», папка {where}"],
         "ask_replace": ["Файл {name} уже есть в папке {where}. Заменить его?",
@@ -250,6 +253,8 @@ PHRASES: dict[str, dict[str, list[str]]] = {
                         "What's the query?"],
         "error_short": ["That didn't work, something went wrong", "Oops, that failed. Details are on screen",
                         "The command failed, I logged the error", "Couldn't do that, sorry"],
+        "file_created_short": ["Created {what} in {where}", "Done: {what} in {where}",
+                               "Made {what} in {where}", "{what} is ready in {where}"],
         "file_created": ["Created {what} named {name} in {where}", "Done: {what}, {name}, in {where}",
                          "{name} is ready in {where}", "Made {what} called {name} in {where}"],
         "ask_replace": ["{name} already exists in {where}. Replace it?",

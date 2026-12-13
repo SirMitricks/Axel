@@ -295,6 +295,19 @@ def _silero_load(path: Path, url: str):
     return model
 
 
+def split_sentences(text: str, min_len: int = 25) -> list[str]:
+    """«Создал презентацию. Папка: Рабочий стол» → два куска для озвучки по очереди.
+    Короткие куски склеиваются с соседними, чтобы не было лишних пауз."""
+    pieces = [p.strip() for p in re.split(r"(?<=[.!?;])\s+", text) if p.strip()]
+    out: list[str] = []
+    for p in pieces:
+        if out and (len(out[-1]) < min_len or len(p) < min_len // 2):
+            out[-1] = f"{out[-1]} {p}"
+        else:
+            out.append(p)
+    return out or [text]
+
+
 def _sounddevice_play(audio, sample_rate: int) -> None:
     import sounddevice as sd
 
@@ -382,13 +395,28 @@ class SileroEngine:
             audio = audio * self.volume
         return audio
 
+    def _audio(self, text: str, lang: str):
+        audio = self.synthesize(text, lang)
+        return audio.numpy() if hasattr(audio, "numpy") else audio
+
     def say(self, text: str, lang: str = "ru") -> None:
         if not self.supports(lang):
             raise ValueError(f"Silero: язык {lang!r} не настроен")
-        audio = self.synthesize(text, lang)
-        if hasattr(audio, "numpy"):
-            audio = audio.numpy()
-        self._player(audio, self.sample_rate)
+        parts = split_sentences(text)
+        if len(parts) == 1 or self._player is not _sounddevice_play:
+            self._player(self._audio(text, lang), self.sample_rate)
+            return
+        # Длинный ответ: первое предложение звучит сразу, а следующее
+        # синтезируется, пока играет предыдущее — не ждём синтеза всего текста.
+        import sounddevice as sd
+
+        audio = self._audio(parts[0], lang)
+        for nxt in parts[1:]:
+            sd.play(audio, self.sample_rate)
+            audio = self._audio(nxt, lang)
+            sd.wait()
+        sd.play(audio, self.sample_rate)
+        sd.wait()
 
 
 # --------------------------------------------------------------------------

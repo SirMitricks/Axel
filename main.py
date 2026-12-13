@@ -134,6 +134,9 @@ class ConsoleUI:
     def on_stop(self) -> None:
         """Сказали «стоп»: консоль просто выходит, окно закрывается."""
 
+    def on_speaking(self, on: bool) -> None:
+        """Axel начал (True) или закончил (False) говорить."""
+
 
 def run_assistant(cfg: dict, ui=None) -> int:
     """Основной режим: ждём «Аксель» (или «Axel»), затем выполняем команду.
@@ -187,7 +190,14 @@ def run_assistant(cfg: dict, ui=None) -> int:
                 en_model, sr, recognizer_factory=lambda m, rate: grammar_recognizer(m, rate, names))
 
     def speak(text: str, lang: str = "ru") -> None:
-        speaker.say(text, lang=lang)
+        on_speaking = getattr(ui, "on_speaking", None)   # мини-окно «оживает», пока Axel говорит
+        if on_speaking:
+            on_speaking(True)
+        try:
+            speaker.say(text, lang=lang)
+        finally:
+            if on_speaking:
+                on_speaking(False)
 
     def on_command(text: str, alt: dict) -> bool:
         ui.on_heard(text, alt)

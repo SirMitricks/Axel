@@ -56,6 +56,7 @@ class MainWindow(QMainWindow):
     pause_clicked = Signal()
     settings_clicked = Signal()
     hide_requested = Signal()
+    mini_clicked = Signal()           # показать/скрыть мини-окно
     lists_changed = Signal()          # заметки/напоминания поменялись (из любого потока)
 
     def __init__(self):
@@ -93,10 +94,13 @@ class MainWindow(QMainWindow):
         self.pause_btn.setCheckable(True)
         self.pause_btn.setToolTip("Не слушать, пока не включишь снова (или «Аксель, слушай»)")
         self.pause_btn.clicked.connect(self.pause_clicked)
+        mini_btn = QPushButton("◉")
+        mini_btn.setToolTip("Мини-окно поверх всех окон")
+        mini_btn.clicked.connect(self.mini_clicked)
         settings_btn = QPushButton("⚙")
         settings_btn.setToolTip("Настройки")
         settings_btn.clicked.connect(self.settings_clicked)
-        for b in (self.listen_btn, self.pause_btn, settings_btn):
+        for b in (self.listen_btn, self.pause_btn, mini_btn, settings_btn):
             head.addWidget(b)
         lay.addLayout(head)
 

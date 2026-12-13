@@ -3,7 +3,7 @@
     .venv\\Scripts\\python scripts\\make_shortcut.py
 
 Ярлык запускает pythonw.exe Axel.pyw из этой папки: окно без консоли,
-со своей иконкой (assets/axel.ico рисуется здесь же).
+со своей иконкой: assets/axel.ico собирается здесь из gui/icons/axel.svg.
 """
 from __future__ import annotations
 
@@ -22,11 +22,7 @@ def make_icon() -> Path:
     app = QApplication.instance() or QApplication([])  # noqa: F841 — нужен для QPixmap
     path = ROOT / "assets" / "axel.ico"
     path.parent.mkdir(exist_ok=True)
-    pm = theme.make_pixmap("#4f8cff", 256)
-    if not pm.save(str(path), "ICO"):
-        png = path.with_suffix(".png")
-        pm.save(str(png), "PNG")
-        return png
+    theme.write_ico(path)
     return path
 
 

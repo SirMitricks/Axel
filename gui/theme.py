@@ -1,4 +1,4 @@
-"""Цвета, стиль окна и значки (рисуются кодом — без файлов картинок)."""
+"""Цвета, стиль окна и значки. Значок Axel — gui/icons/axel.svg (нарисован в Figma)."""
 from __future__ import annotations
 
 import sys
@@ -24,8 +24,10 @@ MUTED = "#A8A2AA"        # подписи (5.4:1 на панели)
 ACCENT = RED
 ACCENT_TEXT = "#FF6B63"  # красный для текста на тёмном (4.9:1 — читается, в отличие от E51E1B)
 
-_CHECK = (Path(__file__).parent / "check.svg").as_posix()
-_ARROW = (Path(__file__).parent / "arrow.svg").as_posix()
+ICONS = Path(__file__).parent / "icons"
+APP_SVG = ICONS / "axel.svg"
+_CHECK = (ICONS / "check.svg").as_posix()
+_ARROW = (ICONS / "arrow.svg").as_posix()
 
 # состояние → (цвет, подпись)
 STATES = {
@@ -108,7 +110,7 @@ QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
-_icon_cache: dict[tuple[str, int], QIcon] = {}
+_icon_cache: dict[str | None, QIcon] = {}
 
 
 def state_color(state: str) -> str:
@@ -119,38 +121,63 @@ def state_label(state: str) -> str:
     return STATES.get(state, (MUTED, state))[1]
 
 
-def make_pixmap(color: str, size: int = 64) -> QPixmap:
-    """Круглый значок с буквой A цвета состояния."""
+# у этих состояний на значке нет цветной точки: обычная работа
+_PLAIN_STATES = {"ожидание", "запуск"}
+
+
+def make_pixmap(color: str | None = None, size: int = 64) -> QPixmap:
+    """Значок Axel нужного размера. color — точка состояния в правом нижнем углу (None — без точки)."""
+    from PySide6.QtSvg import QSvgRenderer
+
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(color))
-    p.drawEllipse(QRectF(size * 0.04, size * 0.04, size * 0.92, size * 0.92))
-    rim = QPen(QColor(255, 255, 255, 70))
-    rim.setWidthF(max(1.0, size * 0.04))
-    p.setPen(rim)
-    p.setBrush(Qt.NoBrush)
-    p.drawEllipse(QRectF(size * 0.06, size * 0.06, size * 0.88, size * 0.88))
-    p.setPen(QColor("white"))
-    font = QFont("Segoe UI", -1, QFont.Bold)
-    font.setPixelSize(int(size * 0.58))
-    p.setFont(font)
-    p.drawText(QRectF(0, 0, size, size * 0.98), Qt.AlignCenter, "A")
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    QSvgRenderer(str(APP_SVG)).render(p, QRectF(0, 0, size, size))
+    if color:
+        d = size * 0.40
+        rect = QRectF(size - d - size * 0.01, size - d - size * 0.01, d, d)
+        ring = QPen(QColor(BG))
+        ring.setWidthF(max(1.5, size * 0.06))
+        p.setPen(ring)
+        p.setBrush(QColor(color))
+        p.drawEllipse(rect)
     p.end()
     return pm
 
 
 def state_icon(state: str) -> QIcon:
-    color = state_color(state)
-    key = (color, 0)
-    if key not in _icon_cache:
+    color = None if state in _PLAIN_STATES else state_color(state)
+    if color not in _icon_cache:
         icon = QIcon()
         for s in (16, 24, 32, 48, 64, 128, 256):
             icon.addPixmap(make_pixmap(color, s))
-        _icon_cache[key] = icon
-    return _icon_cache[key]
+        _icon_cache[color] = icon
+    return _icon_cache[color]
+
+
+def write_ico(path, sizes=(16, 24, 32, 48, 64, 128, 256)) -> None:
+    """Файл .ico для ярлыка Windows: несколько размеров внутри, каждый в PNG."""
+    import struct
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+
+    blobs = []
+    for s in sizes:
+        data = QByteArray()
+        buf = QBuffer(data)
+        buf.open(QIODevice.WriteOnly)
+        make_pixmap(None, s).save(buf, "PNG")
+        buf.close()
+        blobs.append((s, bytes(data)))
+    out = bytearray(struct.pack("<HHH", 0, 1, len(blobs)))
+    offset = 6 + 16 * len(blobs)
+    for s, b in blobs:
+        out += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(b), offset)
+        offset += len(b)
+    for _, b in blobs:
+        out += b
+    Path(path).write_bytes(bytes(out))
 
 
 def dark_titlebar(widget) -> None:

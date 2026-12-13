@@ -53,7 +53,7 @@ class Reply:
 
 def normalize(text: str, lang: str = "ru") -> str:
     """Строчные буквы, ё→е, без пунктуации, без слова активации и вежливых слов."""
-    text = (text or "").lower().replace("ё", "е")
+    text = _math_signs((text or "").lower().replace("ё", "е"), lang)
     # точку внутри слова оставляем: «readme.md», «v1.2»
     text = re.sub(r"(?<=\w)\.(?=\w)", "\u0000", text)
     text = re.sub(r"[^\w\s\u0000-]", " ", text).replace("\u0000", ".")
@@ -62,6 +62,27 @@ def normalize(text: str, lang: str = "ru") -> str:
     skip = {w for words in WAKE_WORDS.values() for w in words}
     return " ".join(w for w in text.split()
                     if _fold(w) not in skip and w not in FILLER_WORDS)
+
+
+# Знаки, которые распознавание Google пишет цифрами: «15% от 2.000», «7 × 8», «2+2», «2,5».
+# Ниже пунктуация вырезается, поэтому знаки заранее превращаем в слова калькулятора.
+_SIGN_WORDS = {
+    "ru": {"%": "процентов", "*": "умножить", "/": "разделить", "+": "плюс", "-": "минус"},
+    "en": {"%": "percent", "*": "times", "/": "divided", "+": "plus", "-": "minus"},
+}
+
+
+def _math_signs(text: str, lang: str) -> str:
+    words = _SIGN_WORDS.get(lang, _SIGN_WORDS["ru"])
+    text = re.sub(r"(?<=\d),(?=\d)", ".", text)  # «2,5» → «2.5»
+    text = re.sub(r"(?<=\d)\s*%", f" {words['%']} ", text)
+    text = re.sub(r"\s*[×✕✖⋅·*]\s*", f" {words['*']} ", text)
+    text = re.sub(r"\s*÷\s*", f" {words['/']} ", text)
+    # «+», «/», «-» — только между числами: «C++», «2024-отчёт» и пути не трогаем
+    text = re.sub(r"(?<=\d)\s*\+\s*(?=\d)", f" {words['+']} ", text)
+    text = re.sub(r"(?<=\d)\s*/\s*(?=\d)", f" {words['/']} ", text)
+    text = re.sub(r"(?<=\d)\s*[-−–]\s*(?=\d)", f" {words['-']} ", text)
+    return text
 
 
 # латинские буквы, похожие на русские (смешанное написание у Whisper)
@@ -88,6 +109,8 @@ class Intent:
     handler: Handler
     # exact=True — слово должно совпасть целиком (чтобы «hi» не ловило «him»).
     exact: bool = False
+    # Дополнительная проверка по словам: например, «10 х 100» без слов «сколько будет».
+    check: "Callable[[list[str]], bool] | None" = None
 
     def _has(self, words: list[str], stem: str) -> bool:
         # «=слово» — только целое слово, даже если намерение сравнивает по основе
@@ -96,6 +119,8 @@ class Intent:
         return stem in words if self.exact else any(w.startswith(stem) for w in words)
 
     def matches(self, words: list[str]) -> bool:
+        if self.check is not None and self.check(words):
+            return True
         return any(all(self._has(words, stem) for stem in pattern) for pattern in self.patterns)
 
 
@@ -162,7 +187,7 @@ EXTRA_RU = [
            system.status),
     Intent("calc", [("сколько", "будет"), ("посчита",), ("подсчита",), ("вычисл",), ("умнож",),
                     ("корень", "=из"), ("процент", "=от"), ("=плюс",), ("раздели", "=на"),
-                    ("подели", "=на"), ("квадрат",)], calc.calculate),
+                    ("подели", "=на"), ("квадрат",)], calc.calculate, check=calc.is_example),
     Intent("chat_how", [("как", "дела"), ("как", "=ты"), ("как", "поживаешь"), ("как", "жизнь")], chat.how_are_you),
     Intent("chat_thanks", [("спасиб",), ("благодар",)], chat.thanks),
     Intent("chat_joke", [("шутк",), ("анекдот",), ("пошути",), ("рассмеши",)], chat.joke),
@@ -194,7 +219,7 @@ EXTRA_EN = [
            exact=True),
     Intent("sys_status", [("cpu",), ("memory",), ("ram",), ("system", "load")], system.status, exact=True),
     Intent("calc", [("plus",), ("times",), ("multiplied",), ("divided",), ("calculate",), ("square", "root"),
-                    ("percent", "of")], calc.calculate, exact=True),
+                    ("percent", "of")], calc.calculate, exact=True, check=calc.is_example),
     Intent("chat_how", [("how", "are", "you")], chat.how_are_you, exact=True),
     Intent("chat_thanks", [("thanks",), ("thank",)], chat.thanks, exact=True),
     Intent("chat_joke", [("joke",), ("funny",)], chat.joke, exact=True),

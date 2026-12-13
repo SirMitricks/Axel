@@ -22,17 +22,53 @@ _OPS = [
     (("разделить", "раздели", "делить", "поделить", "подели", "деленное", "divided", "/"), "/"),
 ]
 _SKIP = {"на", "by", "сколько", "будет", "посчитай", "подсчитай", "вычисли", "посчитать", "реши",
-         "равно", "is", "what", "how", "much", "calculate", "equals", "а", "and", "мне", "ну"}
+         "равно", "is", "what", "how", "much", "calculate", "equals", "а", "and", "мне", "ну",
+         "от", "of", "из"}
+
+# Разряды, как их пишет распознавание Google: «2.000», «1 000 000» → 2000, 1000000.
+_THOUSANDS = re.compile(r"(?<![\d.])(\d{1,3})((?:[ .\u00a0\u202f]\d{3})+)(?![\d.])")
 
 
 class CalcError(ValueError):
     pass
 
 
+def _join_thousands(text: str) -> str:
+    return _THOUSANDS.sub(lambda m: m.group(1) + re.sub(r"\D", "", m.group(2)), text)
+
+
 def to_expression(text: str) -> str | None:
     """«двадцать пять умножить на четыре» → «25*4». None — не похоже на пример."""
-    text = text.replace(",", ".")
+    expr, _unknown = _parse(text)
+    return expr
+
+
+def is_example(words: list[str]) -> bool:
+    """Фраза — сам пример, без «сколько будет»: «10 х 100», «15 процентов от 2000».
+
+    Нужно хотя бы два числа со знаком между ними и не больше одного
+    постороннего слова, чтобы «громкость 50 процентов» или «таймер на 5 минут»
+    не уходили в калькулятор.
+    """
+    expr, unknown = _parse(" ".join(words))
+    if expr is None or unknown > 1:
+        return False
+    if len(re.findall(r"\d+(?:\.\d+)?", expr)) < 2:
+        return False
+    try:
+        evaluate(expr)
+    except ZeroDivisionError:
+        return True  # пример, просто на ноль делить нельзя — калькулятор так и ответит
+    except (CalcError, OverflowError, ValueError):
+        return False
+    return True
+
+
+def _parse(text: str) -> tuple[str | None, int]:
+    """(выражение или None, сколько слов не похожи на пример)."""
+    text = _join_thousands(text).replace(",", ".")
     words = text.split()
+    unknown = 0
     spans = {s: (v, e) for v, s, e in numbers(" ".join(words))}
     out: list[str] = []
     i = 0
@@ -59,11 +95,13 @@ def to_expression(text: str) -> str | None:
             op = next((sign for names, sign in _OPS if w in names), None)
             if op:
                 out.append(op)
+            elif w not in _SKIP:
+                unknown += 1
         i += 1
     expr = " ".join(out)
     if not re.search(r"\d", expr) or not (re.search(r"[-+*/%]|sqrt", expr)):
-        return None
-    return expr
+        return None, unknown
+    return expr, unknown
 
 
 def evaluate(expr: str) -> float:

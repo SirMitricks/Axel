@@ -243,6 +243,43 @@ SILERO_DEFAULTS: dict[str, Any] = {
 }
 
 
+# Мужской и женский голос (tts.gender). Русский: мужской aidar, женский kseniya
+# (выбор Nita на слух). Английский всегда женский en_0: у v3_en (en_0 … en_117)
+# пол не подписан, а мужские голоса, отобранные по высоте и чистоте звука,
+# на слух дребезжат и звучат неразборчиво (Nita, 2026-12-13).
+# Голоса Windows — запасной вариант, если Silero не загрузился.
+GENDERS = ("male", "female")
+VOICE_PRESETS: dict[str, dict[str, str]] = {
+    "male": {"ru": "aidar", "en": "en_0", "windows_ru": "Pavel", "windows_en": "Zira"},
+    "female": {"ru": "kseniya", "en": "en_0", "windows_ru": "Irina", "windows_en": "Zira"},
+}
+
+
+def apply_gender(tts: dict) -> dict:
+    """Вернуть копию секции "tts", где голоса Silero и Windows выбраны по tts.gender.
+
+    Без tts.gender (старый config.json) секция не меняется. Свои спикеры
+    можно задать в tts.voices.male / tts.voices.female — те же ключи,
+    что в VOICE_PRESETS.
+    """
+    gender = str(tts.get("gender") or "").lower()
+    if gender not in GENDERS:
+        if gender:
+            log.warning("tts.gender=%r: ожидается male или female, оставляю голоса как есть", gender)
+        return tts
+    preset = {**VOICE_PRESETS[gender], **((tts.get("voices") or {}).get(gender) or {})}
+    silero = dict(tts.get("silero") or {})
+    languages = {code: dict(spec) for code, spec in
+                 (silero.get("languages") or SILERO_DEFAULTS["languages"]).items()}
+    for code, spec in languages.items():
+        if preset.get(code):
+            spec["speaker"] = preset[code]
+    silero["languages"] = languages
+    return {**tts, "silero": silero,
+            "voice": preset.get("windows_ru") or tts.get("voice"),
+            "voice_en": preset.get("windows_en") or tts.get("voice_en")}
+
+
 def _silero_load(path: Path, url: str):
     """Скачать (если нужно) и загрузить модель Silero из файла .pt."""
     import torch
@@ -397,7 +434,9 @@ def engine_from_config(tts: dict, root: Optional[Path] = None, preload: bool = T
 
     tts.engine = "silero" → Silero, а при ошибке SAPI/pyttsx3;
     tts.engine = "sapi" (или нет ключа) → SAPI/pyttsx3.
+    tts.gender = "male" | "female" выбирает голоса обоих языков (см. apply_gender).
     """
+    tts = apply_gender(tts)
     system = default_engine(
         tts.get("voice"), tts.get("rate", 180), tts.get("volume", 1.0), tts.get("voice_en")
     )

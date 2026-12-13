@@ -39,6 +39,11 @@ DEFAULTS: dict[str, Any] = {
     "tts": {
         # "silero" — нейросетевой голос (нужен torch), "sapi" — голоса Windows
         "engine": "sapi",
+        # "male" или "female": каким голосом говорить и по-русски, и по-английски.
+        # Спикеры по умолчанию — core/speaker.py VOICE_PRESETS; свои можно задать в
+        # "voices": {"female": {"ru": "baya", "en": "en_0", "windows_ru": "Irina", "windows_en": "Zira"}}
+        "gender": "male",
+        "voices": {},
         # голоса Windows (основной для "sapi" и запасной для "silero"):
         # часть названия ("Pavel", "Irina"); None — первый голос нужного языка
         "voice": None,

@@ -17,7 +17,6 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from core import diaglog
 from gui import theme
-from gui.mini import MiniWindow
 from gui.window import MainWindow
 
 log = logging.getLogger(__name__)
@@ -33,7 +32,6 @@ class Bridge(QObject):
     failed = Signal(str)
     stop = Signal()
     ui_action = Signal(str)
-    speaking = Signal(bool)         # Axel говорит / замолчал
 
 
 class GuiUI:
@@ -60,9 +58,6 @@ class GuiUI:
     def on_stop(self) -> None:
         self.bridge.stop.emit()
 
-    def on_speaking(self, on: bool) -> None:
-        self.bridge.speaking.emit(on)
-
 
 class AxelApp:
     def __init__(self, app: QApplication, cfg: dict, config_path=None, start_hidden: bool = False):
@@ -77,11 +72,6 @@ class AxelApp:
         self.window = MainWindow()
         self.window.set_voice_available(False)
         self.window.set_state("запуск")
-        mini_opts = (cfg.get("gui") or {}).get("mini") or {}
-        self.mini = MiniWindow(mini_opts)
-        self.mini.set_state("запуск")
-        self.mini.show_main.connect(self.show_window)
-        self.mini.changed.connect(self._save_mini)
         self.tray = self._make_tray()
 
         b = self.bridge
@@ -92,7 +82,6 @@ class AxelApp:
         b.failed.connect(self._on_failed)
         b.stop.connect(self.quit)
         b.ui_action.connect(self._on_ui_action)
-        b.speaking.connect(self.mini.set_speaking)
 
         w = self.window
         w.command_entered.connect(self.typed_command)
@@ -100,15 +89,12 @@ class AxelApp:
         w.pause_clicked.connect(self.toggle_pause)
         w.settings_clicked.connect(self.open_settings)
         w.hide_requested.connect(self.hide_window)
-        w.mini_clicked.connect(self.toggle_mini)
 
         from commands import ui as ui_commands
         ui_commands.set_handler(self.bridge.ui_action.emit)
 
         if not start_hidden:
             w.show()
-        if mini_opts.get("visible"):
-            self.mini.show()
         self._start_voice()
 
     # ------------------------------------------------------------ трей
@@ -120,7 +106,6 @@ class AxelApp:
         menu.addAction("Показать окно", self.show_window)
         self.listen_action = menu.addAction("Слушать команду", self.listen)
         self.pause_action = menu.addAction("Пауза", self.toggle_pause)
-        self.mini_action = menu.addAction("Мини-окно", self.toggle_mini)
         menu.addSeparator()
         menu.addAction("Выход", self.quit)
         tray.setContextMenu(menu)
@@ -135,27 +120,6 @@ class AxelApp:
                 self.hide_window()
             else:
                 self.show_window()
-
-    def toggle_mini(self) -> None:
-        if self.mini.isVisible():
-            self.mini.hide()
-        else:
-            if "x" not in ((self.cfg.get("gui") or {}).get("mini") or {}):
-                # первый раз — в правый нижний угол экрана, над панелью задач
-                geo = self.app.primaryScreen().availableGeometry()
-                self.mini.move(geo.right() - self.mini.width() - 24, geo.bottom() - self.mini.height() - 24)
-            self.mini.show()
-            self.mini.raise_()
-        self._save_mini({"visible": self.mini.isVisible()})
-
-    def _save_mini(self, opts: dict) -> None:
-        opts = dict(opts, visible=self.mini.isVisible())
-        self.cfg.setdefault("gui", {}).setdefault("mini", {}).update(opts)
-        try:
-            from core.config import save_config
-            save_config({"gui": {"mini": opts}}, self.config_path)
-        except Exception as exc:
-            diaglog.error("не сохранил мини-окно", exc)
 
     def show_window(self) -> None:
         self.window.showNormal()
@@ -197,7 +161,6 @@ class AxelApp:
 
     def _on_state(self, state: str) -> None:
         self.window.set_state(state)
-        self.mini.set_state(state)
         self.tray.setIcon(theme.state_icon(state))
         self.tray.setToolTip(f"Axel — {theme.state_label(state)}")
         self.pause_action.setText("Продолжить" if state == "пауза" else "Пауза")
@@ -268,7 +231,6 @@ class AxelApp:
         if self.ui.loop is not None:
             self.ui.loop.stop()
         self.tray.hide()
-        self.mini.hide()
         self.app.quit()
 
 

@@ -81,10 +81,21 @@ def detect_verb(words: list[str]) -> tuple[str | None, int]:
     return None, -1
 
 
+RENAME_MARKERS = ("под названием", "с названием", "под именем", "с именем", "на имя",
+                  "на название", "назови его", "назови ее", "назови", "named", "to name")
+
+
 def parse(text: str) -> dict:
     """→ {op, kind, name, src, dst} (src/dst — списки слов после предлога)."""
     words = text.split()
     op, vi = detect_verb(words)
+    if op == "rename":
+        # «переименуй … под названием лиза» = «переименуй … в лиза»
+        padded = f" {text} "
+        for m in RENAME_MARKERS:
+            padded = padded.replace(f" {m} ", " в ")
+        words = padded.split()
+        op, vi = detect_verb(words)
     rest = [w for w in words[vi + 1:] if w not in FILLERS]
     while rest and rest[0] == "и":  # «переименован и файл …» — «и» от распознавания
         rest = rest[1:]
@@ -450,6 +461,10 @@ def _with_dest(op: str, item: Path, dst, new_name: str | None, lang: str) -> str
 def file_op(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
     p = parse(text)
     op = p["op"]
+    if (op is not None and not p["name"] and p["kind"] in (None, "file", ".docx", ".xlsx", ".pptx")
+            and CONTEXT.last_file is not None and CONTEXT.last_file.exists()):
+        # «переименуй файл в …», «переименуй этот файл в …» — тот, с которым только что работали
+        p["name"] = "этот"
     if op is None or not p["name"]:
         return say("op_what", lang)
     if op == "rename" and not p["new_name"]:
@@ -617,6 +632,14 @@ def open_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None, q
     quiet=True — не отвечать «не нашёл», а вернуть None (для запасного поиска).
     """
     words = [w for w in text.split() if w not in OPEN_FILE_WORDS]
+    if not words and (CONTEXT.last_file is None or not CONTEXT.last_file.exists()):
+        # «открой файл» без названия и без недавнего файла — спросить какой
+        def answer(reply_text: str) -> str | None:
+            if not reply_text.strip() or detect_verb(reply_text.split())[0] is not None:
+                return None  # это новая команда, а не название
+            return open_file(reply_text, lang, alt_texts)
+        CONTEXT.ask_free(answer, lang)
+        return say("which_file_open", lang)
     if not words or all(w in ("этот", "его", "ее", "последний", "последний", "it", "this", "last") for w in words):
         return folders.open_last_file(text, lang, alt_texts)  # «открой этот файл»
     # программа: «… в блокноте», «… через vs code»

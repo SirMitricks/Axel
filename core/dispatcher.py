@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from commands import (apps, calc, chat, custom, extras, fileops, files, folders, info, media,
+from commands import (apps, calc, chat, custom, extras, fileops, files, folders, howto, info, media,
                       notes, reminders, search, system, ui, weather, web)
 from core import diaglog
 from commands.phrases import say
@@ -32,7 +32,8 @@ from core.context import CONTEXT
 # Совпадает со списком из core/wakeword.py (этап 2) + английский вариант.
 WAKE_WORDS = {
     "ru": ("аксель", "акселя", "аксел", "оксель", "аксаль"),
-    "en": ("axel", "axle", "accel", "excel"),
+    # «excel» сюда не входит: «создай файл excel» — это Excel, а не «Аксель»
+    "en": ("axel", "axle", "accel"),
 }
 FILLER_WORDS = ("пожалуйста", "please")
 
@@ -57,11 +58,13 @@ def normalize(text: str, lang: str = "ru") -> str:
     # точку внутри слова оставляем: «readme.md», «v1.2»
     text = re.sub(r"(?<=\w)\.(?=\w)", "\u0000", text)
     text = re.sub(r"[^\w\s\u0000-]", " ", text).replace("\u0000", ".")
-    # Слово активации срезаем в любом написании и на любом языке:
+    # Слово активации срезаем в начале фразы в любом написании и на любом языке:
     # Whisper пишет «Аксель», «Axel», «Аксел» или «Акcель» с латинской «c».
     skip = {w for words in WAKE_WORDS.values() for w in words}
-    return " ".join(w for w in text.split()
-                    if _fold(w) not in skip and w not in FILLER_WORDS)
+    words = text.split()
+    while words and _fold(words[0]) in skip:
+        words = words[1:]
+    return " ".join(w for w in words if w not in FILLER_WORDS)
 
 
 # Знаки, которые распознавание Google пишет цифрами: «15% от 2.000», «7 × 8», «2+2», «2,5».
@@ -228,7 +231,11 @@ EXTRA_EN = [
 ]
 
 INTENTS: dict[str, list[Intent]] = {
-    "ru": EXTRA_RU + [
+    "ru": [
+        # «как открыть файл», «как сохранить файл на флешку» — подсказка команды,
+        # а не поиск файла «как» (раньше так и было)
+        Intent("how_to", [], howto.how_to, check=howto.check),
+    ] + EXTRA_RU + [
         Intent("file_op", [("перенес",), ("перемест",), ("перетащ",), ("скопир",), ("копир",),
                            ("переимен",), ("перемен",), ("удал",), ("=вдали",)], fileops.file_op),
         Intent("create_file", [("созда",), ("сдела", "файл"), ("нов", "файл")], files.create_file),

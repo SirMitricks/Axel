@@ -387,3 +387,59 @@ def test_type_words_ignored_when_types_equal(env):
     reply = respond("ворд")  # оба Word — «ворд» не выбирает ни один
     assert not reply.expects_answer or "Курсовая" not in reply.text
     assert env["recycled"] == []
+
+
+# -- фразы из разговора 13.12 (сестра Nita) ---------------------------------
+
+def test_session_create_presentation_then_rename_this_file(env):
+    reply = respond("открой файл презентация либо его создай")
+    created = env["desk"] / "Новая презентация Microsoft PowerPoint (2).pptx"
+    if not created.exists():
+        created = env["desk"] / "Новая презентация Microsoft PowerPoint.pptx"
+    assert created.exists(), reply.text
+    for phrase in ("переименуй этот файл в презентация лизы", "переименуй файл в лиза презентация"):
+        reply = respond(phrase)
+        assert reply.expects_answer, (phrase, reply.text)
+        respond("нет")
+
+
+def test_session_rename_with_pod_nazvaniem(env):
+    (env["desk"] / "Новая презентация Microsoft PowerPoint (2).pptx").write_text("x")
+    reply = respond("переименуй новую презентацию microsoft powerpoint 2 под названием лиза презентация")
+    assert reply.expects_answer, reply.text
+    respond("да")
+    assert (env["desk"] / "Лиза презентация.pptx").exists()
+
+
+def test_session_create_type_from_name(env):
+    respond("сохрани файл под названием новая презентация лиза")
+    assert (env["desk"] / "Новая презентация лиза.pptx").exists()
+
+
+def test_session_create_excel_with_wrong_verb_form(env):
+    respond("создал файл excel")
+    assert any(p.suffix == ".xlsx" for p in env["desk"].iterdir())
+
+
+def test_unknown_type_waits_for_answer(env):
+    reply = respond("создай файл под названием отчёт")
+    assert reply.expects_answer
+    respond("ворд")
+    assert (env["desk"] / "Отчет.docx").exists() or (env["desk"] / "Отчёт.docx").exists()
+
+
+def test_how_to_open_file_is_a_hint_not_a_search(env):
+    reply = respond("как открыть файл")
+    assert "открой файл" in reply.text and "как" not in reply.text.lower().split()[:1]
+
+
+def test_how_to_save_on_flash(env):
+    assert "флешк" in respond("как сохранить файл на флешку").text
+
+
+def test_open_file_without_name_asks_which(env):
+    (env["desk"] / "Курсовая.docx").write_text("x")
+    reply = respond("открой файл")
+    assert reply.expects_answer, reply.text
+    reply = respond("курсовая")
+    assert "Курсовая" in reply.text

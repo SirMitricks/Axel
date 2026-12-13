@@ -148,11 +148,23 @@ def unique_path(folder: Path, name: str, ext: str) -> Path:
 
 
 def create_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
+    # тип: из самой команды, а если там нет — из названия
+    # («сохрани файл под названием презентация лизы» → презентация)
+    ft = detect_type(strip_name(text)) or detect_type((extract_name(text) or "").lower())
+    if ft is None:
+        def answer(reply_text: str) -> str | None:
+            chosen = detect_type(reply_text)
+            if chosen is None:
+                return None  # не тип файла — значит, новая команда
+            return _create(chosen, text, lang)
+        CONTEXT.ask_free(answer, lang)
+        return say("unknown_file_type", lang)
+    return _create(ft, text, lang)
+
+
+def _create(ft: FileType, text: str, lang: str) -> str:
     from commands import folders
 
-    ft = detect_type(strip_name(text))
-    if ft is None:
-        return say("unknown_file_type", lang)
     # Место: явно названное → «в этой папке» (память) → рабочий стол.
     folder = folders.resolve_folder(strip_name(text)) or folders.known_folder("desktop")
     if not folder.exists():

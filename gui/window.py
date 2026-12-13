@@ -46,7 +46,7 @@ class StatusDot(QLabel):
         self._paint()
 
     def _paint(self) -> None:
-        color = self._color if self._on else "#2a2e37"
+        color = self._color if self._on else theme.WINE
         self.setStyleSheet(f"background: {color}; border-radius: 9px;")
 
 
@@ -67,6 +67,7 @@ class MainWindow(QMainWindow):
         self._messages = 0
 
         root = QWidget()
+        root.setObjectName("root")
         lay = QVBoxLayout(root)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(10)
@@ -236,7 +237,7 @@ class MainWindow(QMainWindow):
                      f'{html.escape(text)}{tail}</p>')
 
     def add_axel(self, text: str) -> None:
-        self._append(f'<p style="margin:6px 0"><span style="color:{theme.ACCENT}">{self._time()} Axel:</span> '
+        self._append(f'<p style="margin:6px 0"><span style="color:{theme.ACCENT_TEXT}; font-weight:600">{self._time()} Axel:</span> '
                      f'{html.escape(text)}</p>')
 
     def add_system(self, text: str) -> None:

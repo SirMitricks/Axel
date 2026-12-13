@@ -409,7 +409,7 @@ def test_silero_keeps_stress_marks(tmp_path):
 def test_apply_gender_female_sets_both_languages():
     from core.speaker import apply_gender
 
-    tts = apply_gender({"engine": "silero", "gender": "female", "voice": "Pavel", "voice_en": "David"})
+    tts = apply_gender({"engine": "silero", "gender": "female", "voice": "Pavel", "voice_en": "Mark"})
     langs = tts["silero"]["languages"]
     assert langs["ru"] == {"model": "v5_5_ru", "speaker": "kseniya"}
     assert langs["en"] == {"model": "v3_en", "speaker": "en_0"}
@@ -425,7 +425,8 @@ def test_apply_gender_male_and_custom_voices():
     tts = apply_gender(src)
     assert tts["silero"]["languages"]["ru"]["speaker"] == "aidar"
     assert tts["silero"]["languages"]["en"]["speaker"] == "en_30"
-    assert (tts["voice"], tts["voice_en"]) == ("Pavel", "David")
+    assert (tts["voice"], tts["voice_en"]) == ("Pavel", "Zira")
+    assert apply_gender({"gender": "male"})["silero"]["languages"]["en"]["speaker"] == "en_0"
     # исходный конфиг не меняется
     assert src["silero"]["languages"]["ru"]["speaker"] == "xenia"
 

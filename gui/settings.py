@@ -71,7 +71,7 @@ class SettingsDialog(QDialog):
         for key, title in VOICE_GENDERS:
             self.gender.addItem(title, key)
         self.gender.setCurrentIndex(max(0, self.gender.findData(cfg["tts"].get("gender") or "male")))
-        self.gender.setToolTip("Одним и тем же голосом по-русски и по-английски")
+        self.gender.setToolTip("Русский голос: мужской или женский. По-английски Axel всегда говорит женским голосом")
         f.addRow("Голос", self.gender)
         self.hotkey = QLineEdit(wake.get("hotkey", "ctrl+alt+a") or "")
         f.addRow("Пауза (клавиши)", self.hotkey)

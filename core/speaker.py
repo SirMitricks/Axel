@@ -243,16 +243,14 @@ SILERO_DEFAULTS: dict[str, Any] = {
 }
 
 
-# Мужской и женский голос: при выборе пола в настройках (tts.gender) Axel
-# говорит этим полом и по-русски, и по-английски. Спикеры проверены по
-# README silero-models (v5_5_ru: aidar, baya, kseniya, xenia, eugene;
-# v3_en: en_0 … en_117). У английских спикеров пол не подписан: en_0 —
-# женский голос (≈ 210 Гц). Мужские отобраны по высоте (≈ 110–130 Гц) и чистоте
-# звука: у самых низких (en_46, en_80 …) на слух дребезжит.
+# Мужской и женский голос (tts.gender). Русский: мужской aidar, женский kseniya
+# (выбор Nita на слух). Английский всегда женский en_0: у v3_en (en_0 … en_117)
+# пол не подписан, а мужские голоса, отобранные по высоте и чистоте звука,
+# на слух дребезжат и звучат неразборчиво (Nita, 2026-12-13).
 # Голоса Windows — запасной вариант, если Silero не загрузился.
 GENDERS = ("male", "female")
 VOICE_PRESETS: dict[str, dict[str, str]] = {
-    "male": {"ru": "aidar", "en": "en_2", "windows_ru": "Pavel", "windows_en": "David"},
+    "male": {"ru": "aidar", "en": "en_0", "windows_ru": "Pavel", "windows_en": "Zira"},
     "female": {"ru": "kseniya", "en": "en_0", "windows_ru": "Irina", "windows_en": "Zira"},
 }
 

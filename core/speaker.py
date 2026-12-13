@@ -247,12 +247,13 @@ SILERO_DEFAULTS: dict[str, Any] = {
 # говорит этим полом и по-русски, и по-английски. Спикеры проверены по
 # README silero-models (v5_5_ru: aidar, baya, kseniya, xenia, eugene;
 # v3_en: en_0 … en_117). У английских спикеров пол не подписан: en_0 —
-# женский голос, мужские подобраны по высоте голоса (en_46 ≈ 87 Гц, en_0 ≈ 209 Гц).
+# женский голос (≈ 210 Гц). Мужские отобраны по высоте (≈ 110–130 Гц) и чистоте
+# звука: у самых низких (en_46, en_80 …) на слух дребезжит.
 # Голоса Windows — запасной вариант, если Silero не загрузился.
 GENDERS = ("male", "female")
 VOICE_PRESETS: dict[str, dict[str, str]] = {
-    "male": {"ru": "aidar", "en": "en_46", "windows_ru": "Pavel", "windows_en": "David"},
-    "female": {"ru": "xenia", "en": "en_0", "windows_ru": "Irina", "windows_en": "Zira"},
+    "male": {"ru": "aidar", "en": "en_2", "windows_ru": "Pavel", "windows_en": "David"},
+    "female": {"ru": "kseniya", "en": "en_0", "windows_ru": "Irina", "windows_en": "Zira"},
 }
 
 

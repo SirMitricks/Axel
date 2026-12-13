@@ -411,7 +411,7 @@ def test_apply_gender_female_sets_both_languages():
 
     tts = apply_gender({"engine": "silero", "gender": "female", "voice": "Pavel", "voice_en": "David"})
     langs = tts["silero"]["languages"]
-    assert langs["ru"] == {"model": "v5_5_ru", "speaker": "xenia"}
+    assert langs["ru"] == {"model": "v5_5_ru", "speaker": "kseniya"}
     assert langs["en"] == {"model": "v3_en", "speaker": "en_0"}
     assert (tts["voice"], tts["voice_en"]) == ("Irina", "Zira")
 
@@ -447,7 +447,7 @@ def test_engine_from_config_uses_gender(monkeypatch, tmp_path):
     monkeypatch.setattr(speaker, "_sounddevice_play", lambda a, sr: None)
     eng = speaker.engine_from_config(
         {"engine": "silero", "gender": "female", "silero": {"threads": 0}}, root=tmp_path)
-    assert eng.primary.languages["ru"]["speaker"] == "xenia"
+    assert eng.primary.languages["ru"]["speaker"] == "kseniya"
     assert eng.primary.languages["en"]["speaker"] == "en_0"
     assert eng.fallback.wanted == {"ru": "Irina", "en": "Zira"}
     eng.say("Hello", "en")

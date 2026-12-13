@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import array
 import itertools
 import json
 import logging
@@ -62,7 +63,9 @@ class WakeConfig:
     require_start: bool = True
     # конец команды: частичный текст не меняется столько секунд звука.
     # Vosk сам ждёт ~0.75–1 с тишины; 0 — полагаться только на Vosk
-    end_silence: float = 0.5
+    end_silence: float = 0.6
+    # тише этого (RMS int16) — тишина для end_silence
+    quiet_rms: int = 300
     sample_rate: int = 16000
 
     @classmethod
@@ -323,6 +326,16 @@ def default_beep(freq: int, ms: int) -> None:
         import winsound
 
         threading.Thread(target=winsound.Beep, args=(freq, ms), daemon=True).start()
+
+
+def _rms(chunk: bytes) -> float:
+    """Громкость чанка int16. Нечётная длина — не звук (заглушки в тестах): громко."""
+    if len(chunk) % 2:
+        return float("inf")
+    a = array.array("h", chunk)
+    if not a:
+        return 0.0
+    return (sum(x * x for x in a) / len(a)) ** 0.5
 
 
 def _timing(message: str, *args) -> None:
@@ -635,19 +648,23 @@ class WakeLoop:
 
     def _finish_phrase(self, chunks: Iterator[bytes]) -> str:
         deadline = self._clock() + self.cfg.max_command_seconds
-        last_partial, still = self.recognizer.partial(), 0.0
+        last_partial, still, spoke = self.recognizer.partial(), 0.0, False
         bytes_per_sec = self.cfg.sample_rate * 2
         for chunk in chunks:
             final = self._feed(chunk)
             if final is not None:
                 return self._done(strip_wake_word(final, self.detector.words))
             partial = self.recognizer.partial()
-            if partial != last_partial:
+            loud = _rms(chunk) >= self.cfg.quiet_rms
+            if partial != last_partial or loud:
+                # частичный текст Vosk отстаёт от звука, поэтому тишину
+                # считаем по громкости: пока говорят — фраза не кончилась
                 last_partial, still = partial, 0.0
+                spoke = spoke or loud
             else:
                 still += len(chunk) / bytes_per_sec
-            if self.cfg.end_silence and still >= self.cfg.end_silence:
-                # слова не прибавляются — фраза кончилась, не ждём Vosk
+            if self.cfg.end_silence and spoke and still >= self.cfg.end_silence:
+                # после команды тихо и слова не прибавляются — не ждём Vosk
                 self._t_end = time.perf_counter()
                 return self._done(strip_wake_word(self.recognizer.final(), self.detector.words))
             if self._clock() >= deadline:

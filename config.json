@@ -52,7 +52,7 @@
       "эксель"
     ],
     "beep": true,
-    "end_silence": 0.5,
+    "end_silence": 0.6,
     "command_timeout": 5,
     "max_command_seconds": 10,
     "ask_replies": [

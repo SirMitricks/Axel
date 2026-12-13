@@ -600,3 +600,43 @@ def test_phrase_ends_after_short_quiet_without_waiting_for_vosk():
                     clock=TickClock())
     loop.run()
     assert commands[0] == "открой телеграм"
+
+
+class LaggingPartialRecognizer(FakeRecognizer):
+    """Громкий чанк — следующее слово из сценария, но в частичном тексте
+    оно появляется только через чанк (как у Vosk)."""
+
+    def __init__(self, script):
+        super().__init__()
+        self.script, self.pending = list(script), []
+
+    def accept(self, chunk):
+        if self.pending:
+            self.buf.append(self.pending.pop(0))
+        if chunk[:2] == b"\x10\x27" and self.script:
+            self.pending.append(self.script.pop(0))
+        elif not set(chunk) <= {0}:
+            return super().accept(chunk)
+        return None
+
+    def final(self):
+        self.buf += self.pending
+        self.pending = []
+        return super().final()
+
+
+def test_quiet_rule_does_not_cut_command_start_when_partial_lags():
+    loud = b"\x10\x27" * 1600       # 0.1 с речи
+    quiet = b"\0" * 3200            # 0.1 с тишины
+    # «Аксель, и… открой браузер»: пауза после «Аксель» и отстающий текст
+    stream = (words("аксель") + [loud] + [quiet] * 5 + [loud] * 3
+              + [quiet] * 8)
+    rec = LaggingPartialRecognizer(["и", "открой", "браузер", "", ""])
+    commands = []
+    loop = WakeLoop(FakeListener(stream),
+                    WakeWordDetector(None, recognizer_factory=FakeGrammarRec),
+                    rec, FakeSpeaker(), lambda t, a: commands.append(t),
+                    config=WakeConfig(end_silence=0.5), beep=lambda f, ms: None,
+                    clock=TickClock())
+    loop.run()
+    assert commands and commands[0].endswith("открой браузер")

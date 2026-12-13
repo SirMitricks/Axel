@@ -402,3 +402,54 @@ def test_silero_keeps_stress_marks(tmp_path):
     eng = make_silero(tmp_path, [], [])
     eng.say("зам+ок")
     assert eng._models["ru"].calls[0][0] == "зам+ок"
+
+
+# --- мужской / женский голос ----------------------------------------------------
+
+def test_apply_gender_female_sets_both_languages():
+    from core.speaker import apply_gender
+
+    tts = apply_gender({"engine": "silero", "gender": "female", "voice": "Pavel", "voice_en": "Mark"})
+    langs = tts["silero"]["languages"]
+    assert langs["ru"] == {"model": "v5_5_ru", "speaker": "kseniya"}
+    assert langs["en"] == {"model": "v3_en", "speaker": "en_0"}
+    assert (tts["voice"], tts["voice_en"]) == ("Irina", "Zira")
+
+
+def test_apply_gender_male_and_custom_voices():
+    from core.speaker import apply_gender
+
+    src = {"gender": "male", "voices": {"male": {"en": "en_30"}},
+           "silero": {"languages": {"ru": {"model": "v5_5_ru", "speaker": "xenia"},
+                                    "en": {"model": "v3_en", "speaker": "en_0"}}}}
+    tts = apply_gender(src)
+    assert tts["silero"]["languages"]["ru"]["speaker"] == "aidar"
+    assert tts["silero"]["languages"]["en"]["speaker"] == "en_30"
+    assert (tts["voice"], tts["voice_en"]) == ("Pavel", "Zira")
+    assert apply_gender({"gender": "male"})["silero"]["languages"]["en"]["speaker"] == "en_0"
+    # исходный конфиг не меняется
+    assert src["silero"]["languages"]["ru"]["speaker"] == "xenia"
+
+
+def test_apply_gender_absent_or_unknown_keeps_config():
+    from core.speaker import apply_gender
+
+    tts = {"engine": "silero", "voice": "Pavel"}
+    assert apply_gender(tts) is tts
+    odd = {"gender": "robot", "voice": "Pavel"}
+    assert apply_gender(odd) is odd
+
+
+def test_engine_from_config_uses_gender(monkeypatch, tmp_path):
+    from core import speaker
+
+    monkeypatch.setattr(speaker.sys, "platform", "win32")
+    monkeypatch.setattr(speaker, "_silero_load", lambda p, u: FakeSileroModel(p.stem))
+    monkeypatch.setattr(speaker, "_sounddevice_play", lambda a, sr: None)
+    eng = speaker.engine_from_config(
+        {"engine": "silero", "gender": "female", "silero": {"threads": 0}}, root=tmp_path)
+    assert eng.primary.languages["ru"]["speaker"] == "kseniya"
+    assert eng.primary.languages["en"]["speaker"] == "en_0"
+    assert eng.fallback.wanted == {"ru": "Irina", "en": "Zira"}
+    eng.say("Hello", "en")
+    assert eng.primary._models["en"].calls[-1][1] == "en_0"

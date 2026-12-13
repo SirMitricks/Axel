@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
 from commands import notes, reminders
 from core import diaglog
 from gui import theme
+from gui.hud import AccentLine, GridRoot, HudButton, HudFrame, StatusRing
 
 MAX_MESSAGES = 300
 HINTS = ["который час", "какая погода", "напомни через 10 минут проверить чайник", "запиши заметку …",
@@ -21,11 +22,11 @@ HINTS = ["который час", "какая погода", "напомни ч�
 
 
 class StatusDot(QLabel):
-    """Круг цвета состояния; пульсирует, пока Axel слушает."""
+    """Квадратик цвета состояния в шапке; мигает, пока Axel слушает."""
 
     def __init__(self):
         super().__init__()
-        self.setFixedSize(18, 18)
+        self.setFixedSize(10, 10)
         self._color = theme.MUTED
         self._on = True
         self._timer = QTimer(self)
@@ -46,8 +47,8 @@ class StatusDot(QLabel):
         self._paint()
 
     def _paint(self) -> None:
-        color = self._color if self._on else "#2a2e37"
-        self.setStyleSheet(f"background: {color}; border-radius: 9px;")
+        color = self._color if self._on else theme.WINE
+        self.setStyleSheet(f"background: {color}; border: 0;")
 
 
 class MainWindow(QMainWindow):
@@ -66,41 +67,49 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(420, 480)
         self._messages = 0
 
-        root = QWidget()
+        theme.load_fonts()
+        root = GridRoot()
+        root.setObjectName("root")
         lay = QVBoxLayout(root)
-        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setContentsMargins(18, 14, 18, 14)
         lay.setSpacing(10)
 
-        # шапка: значок состояния, название, статус, кнопки
+        # шапка: значок, AXEL, состояние
         head = QHBoxLayout()
-        self.dot = StatusDot()
-        head.addWidget(self.dot)
-        titles = QVBoxLayout()
-        titles.setSpacing(0)
-        title = QLabel("Axel")
-        title.setObjectName("title")
+        head.setSpacing(10)
+        logo = QLabel()
+        logo.setPixmap(theme.make_pixmap(None, 30))
+        head.addWidget(logo)
+        title = QLabel("AXEL")
+        title.setObjectName("brand")
+        head.addWidget(title)
+        slash = QLabel("//")
+        slash.setObjectName("muted")
+        head.addWidget(slash)
         self.status = QLabel(theme.state_label("запуск"))
         self.status.setObjectName("status")
-        titles.addWidget(title)
-        titles.addWidget(self.status)
-        head.addLayout(titles, 1)
-        self.listen_btn = QPushButton("🎤 Слушать")
-        self.listen_btn.setObjectName("primary")
-        self.listen_btn.setToolTip("Начать слушать команду без слова «Аксель»")
-        self.listen_btn.clicked.connect(self.listen_clicked)
-        self.pause_btn = QPushButton("⏸ Пауза")
-        self.pause_btn.setCheckable(True)
-        self.pause_btn.setToolTip("Не слушать, пока не включишь снова (или «Аксель, слушай»)")
-        self.pause_btn.clicked.connect(self.pause_clicked)
-        settings_btn = QPushButton("⚙")
-        settings_btn.setToolTip("Настройки")
-        settings_btn.clicked.connect(self.settings_clicked)
-        for b in (self.listen_btn, self.pause_btn, settings_btn):
-            head.addWidget(b)
+        head.addWidget(self.status, 1)
+        self.dot = StatusDot()
+        head.addWidget(self.dot)
         lay.addLayout(head)
+        lay.addWidget(AccentLine())
 
-        # вкладки
+        # кольцо состояния и подпись [ СЛУШАЮ ]
+        self.ring = StatusRing()
+        self.ring.setFixedHeight(190)
+        lay.addWidget(self.ring)
+        self.hud = QLabel(f"[ {theme.hud_label('запуск')} ]")
+        self.hud.setObjectName("hud")
+        self.hud.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.hud)
+
+        # панель с вкладками: диалог, заметки, напоминания, журнал
+        panel = HudFrame()
+        pv = QVBoxLayout(panel)
+        pv.setContentsMargins(12, 8, 12, 10)
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)
         self.chat = QTextBrowser()
         self.chat.setOpenExternalLinks(True)
         self.tabs.addTab(self.chat, "Диалог")
@@ -108,18 +117,44 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._reminders_tab(), "Напоминания")
         self.tabs.addTab(self._log_tab(), "Журнал")
         self.tabs.currentChanged.connect(self._tab_changed)
-        lay.addWidget(self.tabs, 1)
+        pv.addWidget(self.tabs)
+        lay.addWidget(panel, 1)
 
-        # ввод команды текстом
-        row = QHBoxLayout()
+        # кнопки
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        self.listen_btn = HudButton("СЛУШАТЬ", primary=True)
+        self.listen_btn.setToolTip("Начать слушать команду без слова «Аксель» (Ctrl+L)")
+        self.listen_btn.clicked.connect(self.listen_clicked)
+        self.pause_btn = HudButton("ПАУЗА")
+        self.pause_btn.setCheckable(True)
+        self.pause_btn.setToolTip("Не слушать, пока не включишь снова (или «Аксель, слушай»)")
+        self.pause_btn.clicked.connect(self.pause_clicked)
+        settings_btn = HudButton("НАСТРОЙКИ")
+        settings_btn.clicked.connect(self.settings_clicked)
+        for b in (self.listen_btn, self.pause_btn, settings_btn):
+            buttons.addWidget(b, 1)
+        lay.addLayout(buttons)
+
+        # ввод команды текстом: > команда
+        self.input_frame = HudFrame(cut=8, border=theme.SLATE)
+        row = QHBoxLayout(self.input_frame)
+        row.setContentsMargins(12, 2, 6, 2)
+        prompt = QLabel(">")
+        prompt.setObjectName("prompt")
         self.input = QLineEdit()
-        self.input.setPlaceholderText("Напиши команду, например: " + HINTS[0])
+        self.input.setObjectName("bare")
+        self.input.setPlaceholderText("напиши команду, например: " + HINTS[0])
         self.input.returnPressed.connect(self._submit)
-        send = QPushButton("Отправить")
+        send = QPushButton("↵")
+        send.setToolTip("Отправить (Enter)")
+        send.setStyleSheet(f"QPushButton {{ border: 0; background: transparent; color: {theme.ACCENT_TEXT};"
+                           f" font-size: 13pt; padding: 2px 8px; }} QPushButton:hover {{ color: white; }}")
         send.clicked.connect(self._submit)
+        row.addWidget(prompt)
         row.addWidget(self.input, 1)
         row.addWidget(send)
-        lay.addLayout(row)
+        lay.addWidget(self.input_frame)
         self.setCentralWidget(root)
 
         self._hint = 0
@@ -148,11 +183,11 @@ class MainWindow(QMainWindow):
         self.note_input = QLineEdit()
         self.note_input.setPlaceholderText("Новая заметка")
         self.note_input.returnPressed.connect(self._add_note)
-        add = QPushButton("Добавить")
+        add = HudButton("Добавить")
         add.clicked.connect(self._add_note)
-        delete = QPushButton("Удалить")
+        delete = HudButton("Удалить")
         delete.clicked.connect(self._delete_note)
-        copy = QPushButton("Копировать")
+        copy = HudButton("Копировать")
         copy.clicked.connect(lambda: self._copy_selected(self.notes_list))
         for x in (self.note_input,):
             row.addWidget(x, 1)
@@ -174,7 +209,7 @@ class MainWindow(QMainWindow):
         v.addWidget(hint)
         row = QHBoxLayout()
         row.addStretch(1)
-        delete = QPushButton("Удалить выбранное")
+        delete = HudButton("Удалить выбранное")
         delete.clicked.connect(self._delete_reminder)
         row.addWidget(delete)
         v.addLayout(row)
@@ -192,17 +227,16 @@ class MainWindow(QMainWindow):
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.log_view.setStyleSheet("font-family: Consolas, monospace; font-size: 9pt;")
+        self.log_view.setStyleSheet("font-size: 9pt;")
         v.addWidget(self.log_view, 1)
         row = QHBoxLayout()
-        refresh = QPushButton("Обновить")
+        refresh = HudButton("Обновить")
         refresh.clicked.connect(self.refresh_log)
-        copy = QPushButton("Скопировать")
-        copy.setObjectName("primary")
+        copy = HudButton("Скопировать", primary=True)
         copy.clicked.connect(self._copy_log)
-        open_file = QPushButton("Открыть файл")
+        open_file = HudButton("Открыть файл")
         open_file.clicked.connect(lambda: self._open_path(diaglog.path()))
-        open_dir = QPushButton("Папка")
+        open_dir = HudButton("Папка")
         open_dir.clicked.connect(lambda: self._open_path(diaglog.path().parent))
         for b in (refresh, copy, open_file, open_dir):
             row.addWidget(b)
@@ -229,24 +263,28 @@ class MainWindow(QMainWindow):
     def _time() -> str:
         return datetime.now().strftime("%H:%M")
 
+    def _line(self, mark: str, mark_color: str, text: str, color: str, tail: str = "") -> None:
+        self._append(f'<p style="margin:5px 0"><span style="color:#5E5862">{self._time()}</span>&nbsp;&nbsp;'
+                     f'<span style="color:{mark_color}"><b>{mark}</b></span>&nbsp;'
+                     f'<span style="color:{color}">{html.escape(text)}</span>{tail}</p>')
+
     def add_user(self, text: str, source: str = "голос", extra: str = "") -> None:
-        icon = "⌨" if source == "текст" else "🎤"
-        tail = f' <span style="color:{theme.MUTED}">[{html.escape(extra)}]</span>' if extra else ""
-        self._append(f'<p style="margin:6px 0"><span style="color:{theme.MUTED}">{self._time()} {icon} Ты:</span> '
-                     f'{html.escape(text)}{tail}</p>')
+        tail = f' <span style="color:#6F6972">[{html.escape(extra)}]</span>' if extra else ""
+        self._line("⌨" if source == "текст" else "&gt;", theme.BRIGHT_RED, text, theme.MUTED, tail)
 
     def add_axel(self, text: str) -> None:
-        self._append(f'<p style="margin:6px 0"><span style="color:{theme.ACCENT}">{self._time()} Axel:</span> '
-                     f'{html.escape(text)}</p>')
+        self._line("&lt;", theme.BRIGHT_RED, text, theme.TEXT)
 
     def add_system(self, text: str) -> None:
-        self._append(f'<p style="margin:6px 0; color:{theme.MUTED}"><i>{html.escape(text)}</i></p>')
+        self._line("!", "#E8A33D", text, "#8E8792")
 
     def set_state(self, state: str) -> None:
         self.dot.set_state(state)
+        self.ring.set_state(state)
+        self.hud.setText(f"[ {theme.hud_label(state)} ]")
         self.status.setText(theme.state_label(state))
         self.pause_btn.setChecked(state == "пауза")
-        self.pause_btn.setText("▶ Продолжить" if state == "пауза" else "⏸ Пауза")
+        self.pause_btn.setText("ПРОДОЛЖИТЬ" if state == "пауза" else "ПАУЗА")
         self.setWindowIcon(theme.state_icon(state))
 
     def set_voice_available(self, ok: bool) -> None:
@@ -261,7 +299,7 @@ class MainWindow(QMainWindow):
 
     def _next_hint(self) -> None:
         self._hint = (self._hint + 1) % len(HINTS)
-        self.input.setPlaceholderText("Напиши команду, например: " + HINTS[self._hint])
+        self.input.setPlaceholderText("напиши команду, например: " + HINTS[self._hint])
 
     # ------------------------------------------------------------ заметки и напоминания
 

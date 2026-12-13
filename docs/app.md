@@ -32,6 +32,14 @@
 Почему PySide6-Essentials: родное окно Windows и трей, ~60 МБ памяти, без браузерного движка
 (Electron/WebView заняли бы 150–300 МБ при 8 ГБ на ПК, где уже работает Silero).
 
+## Значок и ярлык
+
+Значок нарисован в Figma, исходник — `gui/icons/axel.svg`. Ярлык на рабочем столе и в «Пуске»:
+
+    .venv\Scripts\python scripts\make_shortcut.py
+
+Скрипт собирает `assets/axel.ico` (16–256 px) и создаёт ярлыки на `Axel.pyw`.
+
 ## Диагностический лог
 
 `logs/axel-diagnostics.log` — простой текст. На каждую команду:

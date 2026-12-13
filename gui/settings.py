@@ -15,7 +15,7 @@ STT_ENGINES = [("google", "Google (бесплатно, нужен интерне
                ("whisper", "Whisper (офлайн, медленно)"), ("yandex", "Yandex SpeechKit (ключ)"),
                ("groq", "Groq Whisper (ключ)")]
 TTS_ENGINES = [("silero", "Silero (нейросетевой голос)"), ("sapi", "Голоса Windows")]
-SILERO_RU = ["aidar", "eugene", "baya", "kseniya", "xenia"]
+VOICE_GENDERS = [("male", "Мужской"), ("female", "Женский")]
 
 
 def _input_devices() -> list[tuple[int, str]]:
@@ -67,11 +67,12 @@ class SettingsDialog(QDialog):
             self.tts.addItem(title, key)
         self.tts.setCurrentIndex(max(0, self.tts.findData(cfg["tts"].get("engine", "sapi"))))
         f.addRow("Синтез речи", self.tts)
-        self.speaker = QComboBox()
-        self.speaker.addItems(SILERO_RU)
-        ru = cfg["tts"].get("silero", {}).get("languages", {}).get("ru", {})
-        self.speaker.setCurrentText(ru.get("speaker", "aidar"))
-        f.addRow("Голос Silero", self.speaker)
+        self.gender = QComboBox()
+        for key, title in VOICE_GENDERS:
+            self.gender.addItem(title, key)
+        self.gender.setCurrentIndex(max(0, self.gender.findData(cfg["tts"].get("gender") or "male")))
+        self.gender.setToolTip("Одним и тем же голосом по-русски и по-английски")
+        f.addRow("Голос", self.gender)
         self.hotkey = QLineEdit(wake.get("hotkey", "ctrl+alt+a") or "")
         f.addRow("Пауза (клавиши)", self.hotkey)
         self.beep = QCheckBox("Сигнал после «Аксель»")
@@ -132,8 +133,7 @@ class SettingsDialog(QDialog):
         return {
             "audio": {"device": self.mic.currentData()},
             "stt": {"engine": self.stt.currentData()},
-            "tts": {"engine": self.tts.currentData(),
-                    "silero": {"languages": {"ru": {"speaker": self.speaker.currentText()}}}},
+            "tts": {"engine": self.tts.currentData(), "gender": self.gender.currentData()},
             "wakeword": {"hotkey": hotkey, "beep": self.beep.isChecked(),
                          "auto_pause": self.auto_pause.isChecked()},
             "weather": {"city": self.city.text().strip() or None},
@@ -155,10 +155,10 @@ class SettingsDialog(QDialog):
         upd = self.updates()
         old = {"device": self.cfg["audio"].get("device"), "stt": self.cfg["stt"].get("engine"),
                "tts": self.cfg["tts"].get("engine"),
-               "speaker": self.cfg["tts"].get("silero", {}).get("languages", {}).get("ru", {}).get("speaker"),
+               "gender": self.cfg["tts"].get("gender") or "male",
                "wake": {k: (self.cfg.get("wakeword") or {}).get(k) for k in ("hotkey", "beep", "auto_pause")}}
         new = {"device": upd["audio"]["device"], "stt": upd["stt"]["engine"], "tts": upd["tts"]["engine"],
-               "speaker": self.speaker.currentText(), "wake": upd["wakeword"]}
+               "gender": upd["tts"]["gender"], "wake": upd["wakeword"]}
         self.restart_needed = old != new
         save_config(upd, self.config_path)
         if sys.platform == "win32" and self.autorun.isChecked() != autostart.is_enabled():

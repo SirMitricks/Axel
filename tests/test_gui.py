@@ -165,6 +165,22 @@ def test_settings_dialog_saves_config(qapp, tmp_path):
     assert saved["stt"]["engine"] == "google" and dlg.restart_needed
 
 
+def test_settings_voice_gender(qapp, tmp_path):
+    import json
+    from core.config import load_config
+    from gui.settings import SettingsDialog
+    path = tmp_path / "config.json"
+    path.write_text("{}", encoding="utf-8")
+    dlg = SettingsDialog(load_config(path), path)
+    assert dlg.gender.currentData() == "male"
+    dlg.gender.setCurrentIndex(dlg.gender.findData("female"))
+    dlg.accept()
+    assert json.loads(path.read_text(encoding="utf-8"))["tts"]["gender"] == "female"
+    assert dlg.restart_needed
+    dlg = SettingsDialog(load_config(path), path)
+    assert dlg.gender.currentData() == "female"
+
+
 def test_settings_rejects_bad_hotkey(qapp, tmp_path):
     from core.config import load_config
     from gui.settings import SettingsDialog

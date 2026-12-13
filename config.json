@@ -25,6 +25,7 @@
   },
   "tts": {
     "engine": "silero",
+    "gender": "male",
     "voice": "Pavel",
     "voice_en": "Zira",
     "rate": 180,

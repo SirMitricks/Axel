@@ -346,7 +346,9 @@ def test_voice_pause_then_ignores_commands_until_resume():
     loop.run()
     assert commands == ["время"]
     assert State.PAUSED in states
-    assert len(speaker.said) == 2  # «не слушаю» и «снова слушаю»
+    # «не слушаю», «я на паузе» (на «открой браузер») и «снова слушаю»
+    assert len(speaker.said) == 3
+    assert "паузе" in speaker.said[1]
 
 
 def test_hotkey_toggle_from_other_thread():
@@ -640,3 +642,35 @@ def test_quiet_rule_does_not_cut_command_start_when_partial_lags():
                     clock=TickClock())
     loop.run()
     assert commands and commands[0].endswith("открой браузер")
+
+
+def test_answer_to_question_waits_longer_than_command_timeout():
+    # 7 чанков тишины по 0.5 с (3.5 с) больше command_timeout=3, но меньше answer_timeout
+    loop, commands, *rest = make_loop(
+        words("аксель", "создай", None, *([None] * 3), "презентацию", None),
+        command_timeout=3, answer_timeout=10)
+    answers = []
+
+    def on_command(t, a):
+        answers.append(t)
+        return len(answers) == 1
+    loop.on_command = on_command
+    loop.run()
+    assert answers == ["создай", "презентацию"]
+
+
+def test_pause_button_cancels_listening_started_by_listen_button():
+    """«Слушать», потом «Пауза» — фраза без «Аксель» не выполняется."""
+    loop, commands, speaker, beeps, states, _ = make_loop(words("тишина"))
+    stream = iter(words("открой", "браузер", None, "время", None))
+
+    def chunks_with_pause():
+        for i, c in enumerate(stream):
+            if i == 1:
+                loop.toggle_pause()  # нажали «Пауза» во время прослушивания
+            yield c
+    loop.listener.stream = chunks_with_pause()
+    loop.request_activation()
+    loop.run()
+    assert commands == []
+    assert loop.paused

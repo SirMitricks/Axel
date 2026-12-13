@@ -243,6 +243,43 @@ SILERO_DEFAULTS: dict[str, Any] = {
 }
 
 
+# Мужской и женский голос (tts.gender). Русский: мужской aidar, женский kseniya
+# (выбор Nita на слух). Английский всегда женский en_0: у v3_en (en_0 … en_117)
+# пол не подписан, а мужские голоса, отобранные по высоте и чистоте звука,
+# на слух дребезжат и звучат неразборчиво (Nita, 2026-12-13).
+# Голоса Windows — запасной вариант, если Silero не загрузился.
+GENDERS = ("male", "female")
+VOICE_PRESETS: dict[str, dict[str, str]] = {
+    "male": {"ru": "aidar", "en": "en_0", "windows_ru": "Pavel", "windows_en": "Zira"},
+    "female": {"ru": "kseniya", "en": "en_0", "windows_ru": "Irina", "windows_en": "Zira"},
+}
+
+
+def apply_gender(tts: dict) -> dict:
+    """Вернуть копию секции "tts", где голоса Silero и Windows выбраны по tts.gender.
+
+    Без tts.gender (старый config.json) секция не меняется. Свои спикеры
+    можно задать в tts.voices.male / tts.voices.female — те же ключи,
+    что в VOICE_PRESETS.
+    """
+    gender = str(tts.get("gender") or "").lower()
+    if gender not in GENDERS:
+        if gender:
+            log.warning("tts.gender=%r: ожидается male или female, оставляю голоса как есть", gender)
+        return tts
+    preset = {**VOICE_PRESETS[gender], **((tts.get("voices") or {}).get(gender) or {})}
+    silero = dict(tts.get("silero") or {})
+    languages = {code: dict(spec) for code, spec in
+                 (silero.get("languages") or SILERO_DEFAULTS["languages"]).items()}
+    for code, spec in languages.items():
+        if preset.get(code):
+            spec["speaker"] = preset[code]
+    silero["languages"] = languages
+    return {**tts, "silero": silero,
+            "voice": preset.get("windows_ru") or tts.get("voice"),
+            "voice_en": preset.get("windows_en") or tts.get("voice_en")}
+
+
 def _silero_load(path: Path, url: str):
     """Скачать (если нужно) и загрузить модель Silero из файла .pt."""
     import torch
@@ -256,6 +293,19 @@ def _silero_load(path: Path, url: str):
     model = torch.package.PackageImporter(str(path)).load_pickle("tts_models", "model")
     model.to(torch.device("cpu"))
     return model
+
+
+def split_sentences(text: str, min_len: int = 25) -> list[str]:
+    """«Создал презентацию. Папка: Рабочий стол» → два куска для озвучки по очереди.
+    Короткие куски склеиваются с соседними, чтобы не было лишних пауз."""
+    pieces = [p.strip() for p in re.split(r"(?<=[.!?;])\s+", text) if p.strip()]
+    out: list[str] = []
+    for p in pieces:
+        if out and (len(out[-1]) < min_len or len(p) < min_len // 2):
+            out[-1] = f"{out[-1]} {p}"
+        else:
+            out.append(p)
+    return out or [text]
 
 
 def _sounddevice_play(audio, sample_rate: int) -> None:
@@ -345,13 +395,28 @@ class SileroEngine:
             audio = audio * self.volume
         return audio
 
+    def _audio(self, text: str, lang: str):
+        audio = self.synthesize(text, lang)
+        return audio.numpy() if hasattr(audio, "numpy") else audio
+
     def say(self, text: str, lang: str = "ru") -> None:
         if not self.supports(lang):
             raise ValueError(f"Silero: язык {lang!r} не настроен")
-        audio = self.synthesize(text, lang)
-        if hasattr(audio, "numpy"):
-            audio = audio.numpy()
-        self._player(audio, self.sample_rate)
+        parts = split_sentences(text)
+        if len(parts) == 1 or self._player is not _sounddevice_play:
+            self._player(self._audio(text, lang), self.sample_rate)
+            return
+        # Длинный ответ: первое предложение звучит сразу, а следующее
+        # синтезируется, пока играет предыдущее — не ждём синтеза всего текста.
+        import sounddevice as sd
+
+        audio = self._audio(parts[0], lang)
+        for nxt in parts[1:]:
+            sd.play(audio, self.sample_rate)
+            audio = self._audio(nxt, lang)
+            sd.wait()
+        sd.play(audio, self.sample_rate)
+        sd.wait()
 
 
 # --------------------------------------------------------------------------
@@ -397,7 +462,9 @@ def engine_from_config(tts: dict, root: Optional[Path] = None, preload: bool = T
 
     tts.engine = "silero" → Silero, а при ошибке SAPI/pyttsx3;
     tts.engine = "sapi" (или нет ключа) → SAPI/pyttsx3.
+    tts.gender = "male" | "female" выбирает голоса обоих языков (см. apply_gender).
     """
+    tts = apply_gender(tts)
     system = default_engine(
         tts.get("voice"), tts.get("rate", 180), tts.get("volume", 1.0), tts.get("voice_en")
     )

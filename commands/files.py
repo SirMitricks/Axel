@@ -147,12 +147,24 @@ def unique_path(folder: Path, name: str, ext: str) -> Path:
     return path
 
 
-def create_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> str:
+def create_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None) -> "str | tuple[str, str]":
+    # тип: из самой команды, а если там нет — из названия
+    # («сохрани файл под названием презентация лизы» → презентация)
+    ft = detect_type(strip_name(text)) or detect_type((extract_name(text) or "").lower())
+    if ft is None:
+        def answer(reply_text: str) -> str | None:
+            chosen = detect_type(reply_text)
+            if chosen is None:
+                return None  # не тип файла — значит, новая команда
+            return _create(chosen, text, lang)
+        CONTEXT.ask_free(answer, lang)
+        return say("unknown_file_type", lang)
+    return _create(ft, text, lang)
+
+
+def _create(ft: FileType, text: str, lang: str) -> "str | tuple[str, str]":
     from commands import folders
 
-    ft = detect_type(strip_name(text))
-    if ft is None:
-        return say("unknown_file_type", lang)
     # Место: явно названное → «в этой папке» (память) → рабочий стол.
     folder = folders.resolve_folder(strip_name(text)) or folders.known_folder("desktop")
     if not folder.exists():
@@ -178,4 +190,8 @@ def create_file(text: str, lang: str = "ru", alt_texts: list[str] | None = None)
             return say("file_kept", lang, name=target.name)
         CONTEXT.ask(lambda: write(target), keep, lang)
         return say("ask_replace", lang, name=target.name, where=where)
-    return write(unique_path(folder, name, ft.ext))
+    shown = write(unique_path(folder, name, ft.ext))
+    if given:
+        return shown
+    # стандартное имя длинное — на экране полностью, вслух коротко
+    return shown, say("file_created_short", lang, what=what, where=where)

@@ -336,3 +336,27 @@ def test_new_phrases_have_four_variants():
         for key, options in items.items():
             assert len(options) >= 4, (lang, key)
     assert set(EXTRA["ru"]) == set(EXTRA["en"])
+
+
+# Как пишет распознавание Google: цифры, знаки и разряды через точку или пробел
+# (живой журнал Nita 2026-12-13: «сколько будет 15% от 2.000», «10 х 100»).
+@pytest.mark.parametrize("text,shown", [
+    ("сколько будет 15% от 2.000", "300"), ("15% от 2000", "300"), ("10 х 100", "1000"),
+    ("10 x 100", "1000"), ("10 × 100", "1000"), ("10*100", "1000"), ("2+2", "4"), ("2 + 2", "4"),
+    ("100 / 4", "25"), ("100÷4", "25"), ("10-4", "6"), ("сколько будет 2 000 минус 5", "1995"),
+    ("сколько будет 1.500 + 1,5", "1501,5"), ("посчитай 1 000 000 разделить на 4", "250000"),
+    ("сколько будет 2,5 умножить на 2", "5"), ("Сколько будет 7 × 8?", "56"), ("10 / 0", "нол"),
+])
+def test_calc_digits_from_google(text, shown):
+    reply = respond(text)
+    assert dispatcher._trace["intent"] == "calc", text
+    assert shown in reply.text.lower(), (text, reply.text)
+
+
+@pytest.mark.parametrize("text", [
+    "сделай громкость 50%", "поставь таймер на 5 минут", "открой файл 2024-отчет", "привет",
+    "напомни через 10 минут позвонить", "сколько времени",
+])
+def test_not_calc(text):
+    found, _ = detect(text)
+    assert found is None or found.name != "calc", text

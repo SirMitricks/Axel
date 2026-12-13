@@ -257,7 +257,10 @@ def run_gui(cfg: dict, config_path=None, start_hidden: bool | None = None) -> in
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Axel")
     app.setQuitOnLastWindowClosed(False)
+    theme.load_fonts()
     app.setStyleSheet(theme.QSS)
+    app._axel_titlebar = theme.DarkTitlebarFilter(app)
+    app.installEventFilter(app._axel_titlebar)
     app.setWindowIcon(theme.state_icon("ожидание"))
     if _already_running():
         return 0

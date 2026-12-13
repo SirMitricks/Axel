@@ -57,6 +57,8 @@ class WakeConfig:
     beep_ms: int = 100
     # сколько ждать начала команды после «Аксель», и ещё столько же после переспроса (сек)
     command_timeout: float = 5.0
+    # сколько ждать ответа на уточняющий вопрос Акселя («какой тип файла?»)
+    answer_timeout: float = 10.0
     # предел длины самой команды после того, как человек начал говорить (сек)
     max_command_seconds: float = 10.0
     # «Аксель» засчитывается, только если фраза с него начинается
@@ -192,7 +194,7 @@ class WakeWordDetector:
                 except Exception:
                     log.exception("проверка начала фразы не удалась")
                 if not hit:
-                    log.debug("«%s» не в начале фразы — пропускаю", text)
+                    _timing("«Аксель» не в начале фразы — пропускаю: %r", text)
                     self._rejected = True
         if hit:
             log.debug("wake word: %r", text)
@@ -495,6 +497,12 @@ class WakeLoop:
             self.resume()
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
             self.speaker.say(self._rng.choice(["Снова слушаю", "Я тут", "Слушаю"]))
+        elif text:
+            # раньше молчал, и казалось, что Аксель не слышит
+            self.speaker.say(self._rng.choice([
+                "Я на паузе. Скажи «Аксель, слушай»",
+                "Сейчас я на паузе. Чтобы продолжить, скажи «Аксель, слушай»",
+            ]))
 
     def post(self, fn: Callable[[], None]) -> None:
         """Выполнить fn в потоке цикла, когда Axel в ожидании.
@@ -584,9 +592,10 @@ class WakeLoop:
         self._reset_recognizers()
         if self.cfg.beep:
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
-        text = self._listen_command(chunks)
+        text = self._listen_command(chunks, self.cfg.answer_timeout)
         self.detector.reset()
         if not text:
+            _timing("ответ на вопрос Акселя не услышан за %.0f с", self.cfg.answer_timeout)
             return
         alt = self._collect_alt()
         self._set_state(State.EXECUTING)
@@ -634,8 +643,8 @@ class WakeLoop:
                 alt[lang] = text
         return alt
 
-    def _listen_command(self, chunks: Iterator[bytes]) -> str:
-        start_deadline = self._clock() + self.cfg.command_timeout
+    def _listen_command(self, chunks: Iterator[bytes], timeout: Optional[float] = None) -> str:
+        start_deadline = self._clock() + (self.cfg.command_timeout if timeout is None else timeout)
         for chunk in chunks:
             final = self._feed(chunk)
             if final and strip_wake_word(final, self.detector.words):

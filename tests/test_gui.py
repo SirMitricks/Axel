@@ -130,10 +130,11 @@ def test_failed_voice_keeps_text_mode(qapp, monkeypatch):
         raise RuntimeError("нет микрофона")
     monkeypatch.setattr(main, "run_assistant", boom)
     a = gui_app.AxelApp(qapp, load_config(), start_hidden=True)
-    for _ in range(50):
+    import time
+    deadline = time.monotonic() + 5     # ошибка приходит из фонового потока: ждём по времени, а не по циклам
+    while time.monotonic() < deadline and "нет микрофона" not in a.window.chat.toPlainText():
         qapp.processEvents()
-        if "нет микрофона" in a.window.chat.toPlainText():
-            break
+        time.sleep(0.01)
     assert not a.window.listen_btn.isEnabled()
     assert "нет микрофона" in a.window.chat.toPlainText()
     a.tray.hide()

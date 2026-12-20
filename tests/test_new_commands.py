@@ -360,3 +360,12 @@ def test_calc_digits_from_google(text, shown):
 def test_not_calc(text):
     found, _ = detect(text)
     assert found is None or found.name != "calc", text
+
+
+def test_weather_snapshot_for_window(fake_weather):
+    assert weather.snapshot() is None                      # город не задан
+    snap = weather.snapshot("казани")
+    assert snap["city"] == "Казань" and snap["hi"] == -1 and snap["lo"] == -6 and snap["precip"] == 10
+    assert isinstance(snap["temp"], int) and snap["sky"]
+    with pytest.raises(ValueError):
+        weather.snapshot("атлантиды")

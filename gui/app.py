@@ -69,7 +69,7 @@ class AxelApp:
         self.voice_ok = False
         self._tray_hint_shown = False
 
-        self.window = MainWindow()
+        self.window = MainWindow((cfg.get("gui") or {}).get("quick_apps"))
         self.window.set_voice_available(False)
         self.window.set_state("запуск")
         self.tray = self._make_tray()

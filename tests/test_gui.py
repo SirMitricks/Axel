@@ -103,11 +103,11 @@ def test_notes_tab_follows_changes(axel, qapp):
     a, *_ = axel
     notes.add("купить хлеб")
     qapp.processEvents()
-    assert a.window.notes_list.count() == 1 and "Заметки (1)" == a.window.tabs.tabText(1)
+    assert a.window.notes_count() == 1 and a.window.notes_title.text() == "Заметки · 1"
     a.window.notes_list.setCurrentRow(0)
     a.window._delete_note()
     qapp.processEvents()
-    assert a.window.notes_list.count() == 0
+    assert a.window.notes_count() == 0 and a.window.notes_title.text() == "Заметки"
 
 
 def test_voice_ui_commands(axel, qapp):
@@ -203,3 +203,49 @@ def test_settings_keeps_microphone_by_name(qapp, tmp_path, monkeypatch):
     assert dlg.mic.count() == 3 and dlg.mic.currentData() == "USB Audio Device"
     dlg.accept()
     assert json.loads(path.read_text(encoding="utf-8"))["audio"]["device"] == "USB Audio Device"
+
+
+def test_reminders_tile_shows_next(axel, qapp):
+    from datetime import datetime, timedelta
+    a, *_ = axel
+    soon = (datetime.now() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    reminders.add("оплатить интернет", soon)
+    reminders.add("позвонить маме", soon + timedelta(hours=2))
+    qapp.processEvents()
+    w = a.window
+    assert w.rem_time.text() == "10:00" and w.rem_day.text() == "Завтра"
+    assert w.rem_text.text() == "оплатить интернет" and w.rem_list.count() == 1
+
+
+def test_listening_state_changes_hero(axel, qapp):
+    a, *_ = axel
+    w = a.window
+    a.bridge.state.emit("слушаю")
+    qapp.processEvents()
+    assert w.chip.label.text() == "Слушаю" and w.listen_btn.active and w.hero.listening
+    assert all(e.isEnabled() for e in w._dimmed)
+    a.ui.on_heard("открой стим", {})
+    a.bridge.state.emit("выполняю")
+    qapp.processEvents()
+    assert "открой стим" in w.hero_title.text() and not any(e.isEnabled() for e in w._dimmed)
+
+
+def test_quick_launch_sends_open_command(axel, qapp):
+    a, loop, _ = axel
+    w = a.window
+    assert [b.text() for b in w.app_buttons] == ["Telegram", "Steam", "Discord", "VS Code"]
+    w.app_buttons[0].click()
+    assert len(loop.posted) == 1 and "открой Телеграм" in w.chat.toPlainText()
+
+
+def test_weather_tile(axel, qapp):
+    a, *_ = axel
+    w = a.window
+    w._show_weather({"city": "Казань", "temp": -4, "sky": "пасмурно", "wind": 3, "hi": -2, "lo": -7,
+                     "precip": 60})
+    assert w.weather_title.text() == "Казань" and w.weather_temp.text() == "−4°"
+    assert "зонт" in w.weather_text.text()
+    w._show_weather("нет связи с сервером погоды")
+    assert w.weather_temp.text() == "−4°"      # старые цифры остаются
+    w._show_weather(None)
+    assert "Город не задан" in w.weather_text.text()

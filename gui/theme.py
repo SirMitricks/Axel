@@ -1,42 +1,44 @@
-"""Цвета, стиль окна и значки. Значок Axel — gui/icons/axel.svg (нарисован в Figma)."""
+"""Цвета, шрифты, стиль окна и значки (дизайн «Бенто»). Значок Axel — gui/icons/axel.svg."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 
-# Палитра Nita: графит + бордово-красные акценты.
-GRAPHITE = "#282F32"     # панели
-SLATE = "#4D474F"        # рамки, наведение, второстепенное
-WINE = "#371211"         # тёмно-бордовый: выделение, фон активного
-BORDEAUX = "#7D1416"     # бордовый: нажатие, рамки акцента
-RED = "#C0191F"          # красный: главные кнопки, индикаторы
-BRIGHT_RED = "#E51E1B"   # ярко-красный: наведение, «слушаю»
+# Палитра Nita: тёплый чёрный + бордово-красные акценты.
+GRAPHITE = "#282F32"
+SLATE = "#4D474F"        # рамки полей, второстепенное
+WINE = "#371211"         # тёмно-бордовый: выделение, конец градиента главной плитки
+BORDEAUX = "#7D1416"     # бордовый: середина градиента, полоски
+RED = "#C0191F"          # красный: начало градиента главной плитки
+BRIGHT_RED = "#E51E1B"   # ярко-красный: «слушаю», точки, полоски нагрузки
 
-BG = "#0E1112"           # фон окна HUD: почти чёрный графит с сеткой
-GRID = "#1A2022"         # линии сетки фона
-PANEL_BG = "#141A1C"     # фон панелей
-PANEL = GRAPHITE
-FIELD = "#20262A"        # поля ввода
-BUTTON = "#353B40"       # обычные кнопки
-TEXT = "#EDE9EB"         # основной текст (контраст 11:1 на панели)
-MUTED = "#A8A2AA"        # подписи (5.4:1 на панели)
+BG = "#110E0F"           # фон окна: тёплый чёрный
+TILE = "#1C1718"         # плитки
+TILE_BORDER = "#2A2526"  # рамка плитки (белый ~5% поверх плитки)
+FIELD = "#221D1E"        # поля ввода, кнопки внутри плиток
+FIELD_HOVER = "#2C2627"
+PANEL_BG = TILE          # для старого кода и диалогов
+TEXT = "#F2EEEF"         # основной текст
+MUTED = "#8E8789"        # подписи
+DIM = "#6E6769"          # совсем второстепенное (время, пустые списки)
 ACCENT = RED
-ACCENT_TEXT = "#FF6B63"  # красный для текста на тёмном (4.9:1 — читается, в отличие от E51E1B)
+ACCENT_TEXT = "#FF6B63"  # красный для текста на тёмном (читается лучше E51E1B)
 
 ICONS = Path(__file__).parent / "icons"
 APP_SVG = ICONS / "axel.svg"
 _CHECK = (ICONS / "check.svg").as_posix()
 _ARROW = (ICONS / "arrow.svg").as_posix()
 FONTS = Path(__file__).parent / "fonts"
-MONO = "JetBrains Mono"   # шрифт всего окна; лежит в gui/fonts, ставить в систему не нужно
+HEAD = "Unbounded"       # крупные цифры и заголовки; лежит в gui/fonts, ставить в систему не нужно
+BODY = "Golos Text"      # весь остальной текст
 _fonts_loaded = False
 
 
 def load_fonts() -> None:
-    """Подключить встроенный JetBrains Mono (один раз, после создания QApplication)."""
+    """Подключить встроенные Unbounded и Golos Text (один раз, после создания QApplication)."""
     global _fonts_loaded
     if _fonts_loaded:
         return
@@ -46,14 +48,43 @@ def load_fonts() -> None:
     _fonts_loaded = True
 
 
-def hud_label(state: str) -> str:
-    """Короткая подпись под кольцом: [ СЛУШАЮ ]."""
-    return HUD_LABELS.get(state, state.upper())
+def font(family: str = BODY, px: int = 14, weight: int = 400) -> QFont:
+    """Шрифт в пикселях (как в макете Figma), weight 400/500/600."""
+    f = QFont(family)
+    f.setPixelSize(px)
+    f.setWeight(QFont.Weight(weight))
+    f.setHintingPreference(QFont.PreferNoHinting)
+    return f
 
-HUD_LABELS = {
-    "ожидание": "ЖДУ «АКСЕЛЬ»", "слушаю": "СЛУШАЮ", "выполняю": "ВЫПОЛНЯЮ", "пауза": "ПАУЗА",
-    "микрофон занят": "МИКРОФОН ЗАНЯТ", "запуск": "ЗАПУСК", "без голоса": "БЕЗ ГОЛОСА",
-}
+
+def head_css(px: int, color: str = TEXT, spacing: float = 0, weight: int = 500) -> str:
+    """Стиль для крупных цифр шрифтом Unbounded (QSS приложения иначе перебивает setFont)."""
+    return (f'font-family: "{HEAD}"; font-size: {px}px; font-weight: {weight}; color: {color};'
+            f' letter-spacing: {spacing}px; background: transparent;')
+
+
+def icon_pixmap(name: str, color: str, size: int = 18, ratio: float = 1.0) -> QPixmap:
+    """Линейный значок из gui/icons/<name>.svg, перекрашенный в color (в svg стоит currentColor)."""
+    from PySide6.QtSvg import QSvgRenderer
+
+    data = (ICONS / f"{name}.svg").read_text(encoding="utf-8").replace("currentColor", color)
+    px = max(1, round(size * ratio))
+    pm = QPixmap(px, px)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    QSvgRenderer(QByteArray(data.encode("utf-8"))).render(p, QRectF(0, 0, px, px))
+    p.end()
+    pm.setDevicePixelRatio(ratio)
+    return pm
+
+
+def line_icon(name: str, color: str = MUTED, size: int = 18) -> QIcon:
+    icon = QIcon()
+    for ratio in (1.0, 1.5, 2.0):
+        icon.addPixmap(icon_pixmap(name, color, size, ratio))
+    return icon
+
 
 # состояние → (цвет, подпись)
 STATES = {
@@ -67,69 +98,70 @@ STATES = {
 }
 
 QSS = f"""
-QWidget {{ background: {BG}; color: {TEXT}; font-family: "{MONO}", Consolas, monospace; font-size: 10pt; }}
+QWidget {{ background: {BG}; color: {TEXT}; font-family: "{BODY}", "Segoe UI", sans-serif; font-size: 14px; }}
 QMainWindow, QDialog {{ background: {BG}; }}
-QWidget#root, QWidget#root QLabel, QDialog QLabel, QDialog QCheckBox {{ background: transparent; }}
-QToolTip {{ background: {PANEL_BG}; color: {TEXT}; border: 1px solid {BORDEAUX}; padding: 4px 6px; }}
+QWidget#root, QWidget#root QLabel, QDialog QLabel, QDialog QCheckBox, QFrame#tile, QFrame#tile QWidget,
+QFrame#hero, QFrame#hero QWidget {{ background: transparent; }}
+QToolTip {{ background: {TILE}; color: {TEXT}; border: 1px solid {TILE_BORDER}; border-radius: 8px; padding: 5px 8px; }}
 
-QLabel#brand {{ color: {BRIGHT_RED}; font-size: 17pt; font-weight: 800; letter-spacing: 2px; }}
-QLabel#status, QLabel#muted {{ color: {MUTED}; font-size: 9pt; }}
-QLabel#hud {{ color: {ACCENT_TEXT}; font-size: 10pt; font-weight: 700; letter-spacing: 2px; }}
-QLabel#prompt {{ color: {BRIGHT_RED}; font-weight: 800; }}
-QLabel#caption {{ color: #8E8792; font-size: 8pt; letter-spacing: 1px; }}
+QLabel#brand {{ font-family: "{HEAD}"; font-size: 20px; font-weight: 600; letter-spacing: -0.4px; }}
+QLabel#date, QLabel#status, QLabel#muted, QLabel#tileTitle {{ color: {MUTED}; font-size: 13px; }}
+QLabel#tileTitle {{ font-weight: 500; }}
+QLabel#dim {{ color: {DIM}; font-size: 13px; }}
+QLabel#big {{ font-family: "{HEAD}"; font-weight: 500; }}
 
-QTabWidget::pane {{ border: 0; background: transparent; }}
-QTabWidget > QWidget > QWidget {{ background: transparent; }}
-QTabBar {{ background: transparent; }}
-QTabBar::tab {{ background: transparent; color: #8E8792; padding: 6px 10px; border: 0; font-size: 9pt;
-    border-bottom: 2px solid transparent; }}
-QTabBar::tab:hover {{ color: {TEXT}; }}
-QTabBar::tab:selected {{ color: {ACCENT_TEXT}; border-bottom: 2px solid {BRIGHT_RED}; font-weight: 700; }}
-
-QAbstractScrollArea > QWidget, QStackedWidget, QStackedWidget > QWidget {{ background: transparent; }}
-QTextBrowser, QListWidget, QPlainTextEdit {{ background: transparent; border: 0; padding: 4px;
+QTextBrowser, QListWidget, QPlainTextEdit {{ background: transparent; border: 0; padding: 0;
     selection-background-color: {BORDEAUX}; selection-color: white; }}
-QListWidget::item {{ padding: 7px 4px; border-bottom: 1px solid #222A2D; }}
-QListWidget::item:hover {{ background: #1A2124; }}
-QListWidget::item:selected {{ background: {WINE}; color: {TEXT}; border-left: 2px solid {BRIGHT_RED}; }}
+QListWidget {{ outline: 0; }}
+QListWidget::item {{ padding: 5px 2px; border: 0; border-radius: 8px; }}
+QListWidget::item:hover {{ background: {FIELD}; }}
+QListWidget::item:selected {{ background: {FIELD_HOVER}; color: {TEXT}; }}
+QAbstractScrollArea > QWidget {{ background: transparent; }}
 
-QLineEdit, QComboBox, QSpinBox {{ background: {PANEL_BG}; border: 1px solid {SLATE}; border-radius: 0;
-    padding: 6px 8px; selection-background-color: {BORDEAUX}; selection-color: white; }}
-QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border-color: #6A636C; }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {BRIGHT_RED}; }}
-QLineEdit#bare {{ background: transparent; border: 0; padding: 6px 2px; }}
-QComboBox::drop-down {{ border: 0; width: 24px; }}
+QLineEdit, QComboBox, QSpinBox {{ background: {FIELD}; border: 1px solid {TILE_BORDER}; border-radius: 10px;
+    padding: 7px 10px; selection-background-color: {BORDEAUX}; selection-color: white; }}
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border-color: {SLATE}; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {BORDEAUX}; }}
+QLineEdit#bare {{ background: transparent; border: 0; padding: 4px 2px; }}
+QComboBox::drop-down {{ border: 0; width: 26px; }}
 QComboBox::down-arrow {{ image: url({_ARROW}); width: 12px; height: 12px; }}
-QComboBox QAbstractItemView {{ background: {PANEL_BG}; border: 1px solid {BORDEAUX}; outline: 0;
-    selection-background-color: {WINE}; selection-color: {TEXT}; }}
+QComboBox QAbstractItemView {{ background: {TILE}; border: 1px solid {TILE_BORDER}; outline: 0; padding: 4px;
+    selection-background-color: {FIELD_HOVER}; selection-color: {TEXT}; }}
 
-QPushButton {{ background: {PANEL_BG}; color: {TEXT}; border: 1px solid {BORDEAUX}; border-radius: 0;
-    padding: 7px 14px; font-weight: 700; }}
-QPushButton:hover {{ background: {WINE}; border-color: {RED}; }}
-QPushButton:pressed {{ background: {BORDEAUX}; }}
-QPushButton:disabled {{ color: #6B6670; border-color: #2E3438; }}
-QPushButton#primary {{ background: {RED}; color: white; border-color: {BRIGHT_RED}; }}
-QPushButton#primary:hover {{ background: {BRIGHT_RED}; }}
+QPushButton {{ background: {FIELD}; color: {TEXT}; border: 1px solid {TILE_BORDER}; border-radius: 10px;
+    padding: 8px 16px; font-weight: 500; }}
+QPushButton:hover {{ background: {FIELD_HOVER}; border-color: {SLATE}; }}
+QPushButton:pressed {{ background: {WINE}; }}
+QPushButton:disabled {{ color: {DIM}; }}
+QPushButton#primary {{ background: {RED}; color: white; border-color: {RED}; }}
+QPushButton#primary:hover {{ background: {BRIGHT_RED}; border-color: {BRIGHT_RED}; }}
+QPushButton#iconButton {{ background: rgba(255, 255, 255, 13); border: 0; border-radius: 20px; padding: 0; }}
+QPushButton#iconButton:hover {{ background: rgba(255, 255, 255, 26); }}
+QPushButton#iconButton:checked {{ background: rgba(229, 30, 27, 46); }}
+QPushButton#app {{ background: rgba(255, 255, 255, 13); border: 0; border-radius: 12px; padding: 7px 10px 7px 8px;
+    text-align: left; font-size: 13px; color: #E6E1E2; }}
+QPushButton#app:hover {{ background: rgba(255, 255, 255, 24); }}
+QPushButton#app:pressed {{ background: {WINE}; }}
 
 QCheckBox {{ spacing: 8px; }}
-QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {SLATE}; border-radius: 0; background: {PANEL_BG}; }}
-QCheckBox::indicator:hover {{ border-color: {BRIGHT_RED}; }}
-QCheckBox::indicator:checked {{ background: {RED}; border-color: {BRIGHT_RED}; image: url({_CHECK}); }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {SLATE}; border-radius: 5px; background: {FIELD}; }}
+QCheckBox::indicator:hover {{ border-color: {ACCENT_TEXT}; }}
+QCheckBox::indicator:checked {{ background: {RED}; border-color: {RED}; image: url({_CHECK}); }}
 
-QGroupBox {{ border: 1px solid {BORDEAUX}; border-radius: 0; margin-top: 16px; padding: 12px 10px 10px 10px;
-    background: {PANEL_BG}; }}
-QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {ACCENT_TEXT}; font-weight: 700; }}
+QGroupBox {{ border: 1px solid {TILE_BORDER}; border-radius: 16px; margin-top: 18px; padding: 14px 12px 12px 12px;
+    background: {TILE}; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 4px; color: {MUTED}; font-weight: 500; }}
 QDialogButtonBox QPushButton {{ min-width: 90px; }}
 
-QMenu {{ background: {PANEL_BG}; border: 1px solid {BORDEAUX}; padding: 4px; }}
-QMenu::item {{ padding: 6px 18px; }}
-QMenu::item:selected {{ background: {WINE}; }}
-QMenu::separator {{ height: 1px; background: {BORDEAUX}; margin: 4px 6px; }}
+QMenu {{ background: {TILE}; border: 1px solid {TILE_BORDER}; border-radius: 10px; padding: 5px; }}
+QMenu::item {{ padding: 7px 18px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {FIELD_HOVER}; }}
+QMenu::separator {{ height: 1px; background: {TILE_BORDER}; margin: 4px 6px; }}
 
-QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
-QScrollBar::handle {{ background: {SLATE}; min-height: 24px; min-width: 24px; }}
-QScrollBar::handle:hover {{ background: {BORDEAUX}; }}
+QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 6px; margin: 0 2px; }}
+QScrollBar::handle {{ background: #3A3435; border-radius: 3px; min-height: 24px; min-width: 24px; }}
+QScrollBar::handle:hover {{ background: {SLATE}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
@@ -216,7 +248,7 @@ def dark_titlebar(widget) -> None:
             if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value),
                                                           ctypes.sizeof(value)) == 0:
                 break
-        color = ctypes.c_int(0x00322F28)  # COLORREF 0x00BBGGRR = #282F32; только Windows 11, иначе игнорируется
+        color = ctypes.c_int(0x000F0E11)  # COLORREF 0x00BBGGRR = #110E0F (фон окна); только Windows 11, иначе игнорируется
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(color), ctypes.sizeof(color))
     except Exception:
         pass

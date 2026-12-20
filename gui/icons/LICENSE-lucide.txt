@@ -1,0 +1,2 @@
+Линейные значки (mic, sliders, pause, play, arrow-right, cloud, bell, log) — из набора Lucide
+(https://lucide.dev), лицензия ISC. В файлах цвет currentColor: theme.icon_pixmap подставляет нужный.

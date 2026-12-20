@@ -165,6 +165,32 @@ def weather(text: str, lang: str = "ru", alt_texts: list[str] | None = None):
                     rain=any(w.startswith(("дожд", "зонт", "осадк", "rain", "umbrella")) for w in words))
 
 
+def snapshot(city: str | None = None) -> dict | None:
+    """Погода сейчас для плитки окна. None — город не задан; ValueError — город не найден.
+
+    {"city", "temp", "sky", "wind", "hi", "lo", "precip"}: температуры целые, ветер в м/с.
+    """
+    city = city or default_city()
+    if not city:
+        return None
+    place = geocode(city, "ru")
+    if place is None:
+        raise ValueError(f"не нашёл город {city}")
+    data = http_json(FORECAST_URL, {
+        "latitude": place["lat"], "longitude": place["lon"], "timezone": "auto",
+        "current": "temperature_2m,weather_code,wind_speed_10m",
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        "wind_speed_unit": "ms", "forecast_days": 1,
+    })
+    cur, daily = data["current"], data["daily"]
+    return {
+        "city": place["name"], "temp": round(cur["temperature_2m"]),
+        "sky": WMO.get(cur.get("weather_code"), ("", ""))[0], "wind": round(cur.get("wind_speed_10m", 0)),
+        "hi": round(daily["temperature_2m_max"][0]), "lo": round(daily["temperature_2m_min"][0]),
+        "precip": (daily.get("precipitation_probability_max") or [None])[0],
+    }
+
+
 def describe(data: dict, city: str, day: int, lang: str, rain: bool = False) -> tuple[str, str]:
     """Собрать ответ из ответа Open-Meteo. Отдельно от сети — для тестов."""
     en = lang == "en"

@@ -403,6 +403,7 @@ class WakeLoop:
         self._stopped = False
         self._posted: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self._activate_requested = False
+        self._cancel_requested = False   # повторный щелчок по микрофону: перестать слушать
         self._t_text: Optional[float] = None
         # пауза (кнопка, горячая клавиша) прерывает уже начатое прослушивание;
         # выключено только на паузе, когда ждём «Аксель, слушай»
@@ -533,6 +534,30 @@ class WakeLoop:
         Можно вызывать из любого потока; сработает на следующем куске звука."""
         self._activate_requested = True
 
+    def cancel_listening(self) -> None:
+        """Перестать слушать начатую команду и вернуться к ожиданию «Аксель».
+        Можно вызывать из любого потока; сработает на следующем куске звука."""
+        self._activate_requested = False
+        if self.state == State.LISTENING:
+            self._cancel_requested = True
+
+    def toggle_listening(self) -> None:
+        """Кнопка микрофона в окне: слушает — перестать, иначе начать слушать."""
+        if self.state == State.LISTENING or self._activate_requested:
+            self.cancel_listening()
+        else:
+            self.request_activation()
+
+    def _take_cancel(self) -> bool:
+        """Отмена по кнопке: сбросить флаг, тихий низкий сигнал, ждём «Аксель»."""
+        if not self._cancel_requested:
+            return False
+        self._cancel_requested = False
+        _timing("прослушивание отменено кнопкой")
+        if self.cfg.beep:
+            self._beep(self.cfg.beep_freq // 2, self.cfg.beep_ms)
+        return True
+
     def stop(self) -> None:
         self._running = False
         self._stopped = True
@@ -551,16 +576,23 @@ class WakeLoop:
         self._reset_recognizers()
         t_wake = time.perf_counter()
         self._t_text = self._t_end = None
+        self._cancel_requested = False
         if self.cfg.beep:
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
 
         text = self._listen_command(chunks)
+        if self._take_cancel():
+            self.detector.reset()
+            return None
         phrase = self._next_ask_phrase() if not text and not self.paused else ""
         if phrase:
             # Speaker сам ставит listener на паузу и чистит очередь после речи
             self.speaker.say(phrase)
             self._reset_recognizers()
             text = self._listen_command(chunks)
+            if self._take_cancel():
+                self.detector.reset()
+                return None
 
         self.detector.reset()
         if self.paused:
@@ -604,7 +636,7 @@ class WakeLoop:
             self._beep(self.cfg.beep_freq, self.cfg.beep_ms)
         text = self._listen_command(chunks, self.cfg.answer_timeout)
         self.detector.reset()
-        if self.paused:
+        if self._take_cancel() or self.paused:
             return
         if not text:
             _timing("ответ на вопрос Акселя не услышан за %.0f с", self.cfg.answer_timeout)
@@ -658,7 +690,7 @@ class WakeLoop:
     def _listen_command(self, chunks: Iterator[bytes], timeout: Optional[float] = None) -> str:
         start_deadline = self._clock() + (self.cfg.command_timeout if timeout is None else timeout)
         for chunk in chunks:
-            if self._cancel_on_pause and self.paused:
+            if (self._cancel_on_pause and self.paused) or self._cancel_requested:
                 return ""
             final = self._feed(chunk)
             if final and strip_wake_word(final, self.detector.words):
@@ -674,7 +706,7 @@ class WakeLoop:
         last_partial, still, spoke = self.recognizer.partial(), 0.0, False
         bytes_per_sec = self.cfg.sample_rate * 2
         for chunk in chunks:
-            if self._cancel_on_pause and self.paused:
+            if (self._cancel_on_pause and self.paused) or self._cancel_requested:
                 return ""
             final = self._feed(chunk)
             if final is not None:

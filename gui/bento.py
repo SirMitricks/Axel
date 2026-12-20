@@ -153,9 +153,14 @@ class MicButton(QPushButton):
             p.setPen(QPen(QColor(255, 255, 255, 150), 1.5))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(r.adjusted(1, 1, -1, -1))
-        icon = 22
-        pm = theme.icon_pixmap("mic", fg, icon, self.devicePixelRatioF())
-        p.drawPixmap(QPointF(r.center().x() - icon / 2, r.center().y() - icon / 2), pm)
+        if self.active:   # слушаю: квадрат «стоп» — повторный щелчок перестаёт слушать
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FFFFFF"))
+            p.drawRoundedRect(QRectF(r.center().x() - 8, r.center().y() - 8, 16, 16), 4, 4)
+        else:
+            icon = 22
+            pm = theme.icon_pixmap("mic", fg, icon, self.devicePixelRatioF())
+            p.drawPixmap(QPointF(r.center().x() - icon / 2, r.center().y() - icon / 2), pm)
         p.end()
 
 

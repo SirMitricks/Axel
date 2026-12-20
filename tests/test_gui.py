@@ -250,3 +250,12 @@ def test_weather_tile(axel, qapp):
     assert w.weather_temp.text() == "−4°"      # старые цифры остаются
     w._show_weather(None)
     assert "Город не задан" in w.weather_text.text()
+
+
+def test_mic_button_toggles_listening(axel, qapp):
+    a, loop, _ = axel
+    calls = []
+    loop.toggle_listening = lambda: calls.append("toggle")
+    a.window.listen_btn.click()
+    a.window.listen_btn.click()
+    assert calls == ["toggle", "toggle"]

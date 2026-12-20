@@ -509,6 +509,8 @@ class MainWindow(QMainWindow):
         self.chip.set_dot("#FFFFFF" if listening else "#E8A33D" if state == "микрофон занят" else "#FFB3AD")
         self.hero.set_listening(listening)
         self.listen_btn.set_active(listening)
+        self.listen_btn.setToolTip("Перестать слушать и ждать «Аксель» (Ctrl+L)" if listening else
+                                   "Слушать команду без слова «Аксель» (Ctrl+L)")
         self._set_hero_text(state)
         moving = state in ("слушаю", "выполняю")
         self.wave.setVisible(moving)

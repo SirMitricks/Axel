@@ -172,8 +172,14 @@ class AxelApp:
             self.tray.showMessage("Axel", text, theme.state_icon("ожидание"), 6000)
 
     def listen(self) -> None:
-        if self.ui.loop is not None:
-            self.ui.loop.request_activation()
+        """Кнопка микрофона: начать слушать, а если уже слушает — перестать и ждать «Аксель»."""
+        loop = self.ui.loop
+        if loop is None:
+            return
+        if hasattr(loop, "toggle_listening"):
+            loop.toggle_listening()
+        else:
+            loop.request_activation()
 
     def toggle_pause(self) -> None:
         if self.ui.loop is not None:

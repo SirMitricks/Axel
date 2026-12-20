@@ -674,3 +674,33 @@ def test_pause_button_cancels_listening_started_by_listen_button():
     loop.run()
     assert commands == []
     assert loop.paused
+
+
+def test_second_mic_click_cancels_listening():
+    """Кнопка микрофона: первый щелчок — слушать, второй — перестать и ждать «Аксель»."""
+    box = {}
+
+    def stream():
+        yield SILENCE                   # тут нажали кнопку
+        box["loop"].toggle_listening()
+        yield SILENCE                   # начал слушать
+        assert box["loop"].state == State.LISTENING
+        box["loop"].toggle_listening()    # второй щелчок
+        yield SILENCE
+        yield SILENCE
+        yield from words("аксель", "время", None)
+
+    loop, commands, speaker, beeps, states, _ = make_loop(stream())
+    box["loop"] = loop
+    loop.run()
+    assert commands == ["время"]          # отмена не выполнила команду, «Аксель» потом работает
+    assert speaker.said == []             # и не переспрашивала «Слушаю?»
+    assert (loop.cfg.beep_freq // 2, loop.cfg.beep_ms) in beeps
+    assert states.count(State.LISTENING) == 2
+
+
+def test_cancel_when_not_listening_does_nothing():
+    loop, commands, *_ = make_loop(words("аксель", "время", None))
+    loop.cancel_listening()
+    loop.run()
+    assert commands == ["время"]

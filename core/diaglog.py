@@ -42,8 +42,9 @@ def setup(cfg: dict | None = None, mode: str = "console") -> Path:
         log.addHandler(_handler)
     stt = ((cfg or {}).get("stt") or {}).get("engine", "?")
     tts = ((cfg or {}).get("tts") or {}).get("engine", "?")
-    log.info("=== ЗАПУСК Axel (%s) | Windows %s | Python %s | распознавание=%s | голос=%s",
-             mode, platform.release(), sys.version.split()[0], stt, tts)
+    from core.version import VERSION
+    log.info("=== ЗАПУСК Axel %s (%s) | Windows %s | Python %s | распознавание=%s | голос=%s",
+             VERSION, mode, platform.release(), sys.version.split()[0], stt, tts)
     return path()
 
 

@@ -216,6 +216,13 @@ class MainWindow(QMainWindow):
         brand = QLabel("axel")
         brand.setObjectName("brand")
         top.addWidget(brand)
+        from core.version import VERSION_LABEL
+        self.version_label = QLabel(VERSION_LABEL)
+        self.version_label.setStyleSheet(f"color: {theme.ACCENT_TEXT}; background: rgba(229, 30, 27, 30);"
+                                         " border-radius: 10px; padding: 0 8px; font-size: 11px; font-weight: 500;")
+        self.version_label.setFixedHeight(20)
+        self.version_label.setAlignment(Qt.AlignCenter)
+        top.addWidget(self.version_label, 0, Qt.AlignVCenter)
         self.date_label = QLabel(today_text())
         self.date_label.setObjectName("date")
         top.addWidget(self.date_label, 1)

@@ -12,7 +12,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+from core import paths
+
+DATA_DIR = paths.user_dir() / "data"
 _lock = threading.Lock()
 
 

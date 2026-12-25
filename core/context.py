@@ -14,7 +14,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-LOG_PATH = Path(__file__).resolve().parent.parent / "logs" / "actions.jsonl"
+from core import paths
+
+LOG_PATH = paths.user_dir() / "logs" / "actions.jsonl"
 HISTORY_LIMIT = 50
 
 

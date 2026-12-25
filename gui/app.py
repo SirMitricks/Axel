@@ -253,6 +253,16 @@ def _already_running() -> bool:
     return False
 
 
+def _installer_mutex():
+    """По этой метке установщик (AppMutex в installer/axel.iss) видит, что Axel запущен,
+    и просит закрыть его перед обновлением или удалением."""
+    from core import paths
+    if sys.platform != "win32" or not paths.is_installed():
+        return None
+    import ctypes
+    return ctypes.windll.kernel32.CreateMutexW(None, False, "AxelVoiceAssistantInstalled")
+
+
 def run_gui(cfg: dict, config_path=None, start_hidden: bool | None = None) -> int:
     if sys.platform == "win32":
         try:  # своя иконка на панели задач, а не значок Python
@@ -270,6 +280,7 @@ def run_gui(cfg: dict, config_path=None, start_hidden: bool | None = None) -> in
     app.setWindowIcon(theme.state_icon("ожидание"))
     if _already_running():
         return 0
+    app._axel_mutex = _installer_mutex()
     QLocalServer.removeServer(SERVER_NAME)
     server = QLocalServer()
     server.listen(SERVER_NAME)

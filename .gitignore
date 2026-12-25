@@ -8,6 +8,7 @@ models/*
 build/
 dist/
 *.spec
+!installer/axel.spec
 logs/
 data/
 assets/

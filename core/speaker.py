@@ -290,8 +290,10 @@ def _silero_load(path: Path, url: str):
         tmp = path.with_suffix(".part")
         torch.hub.download_url_to_file(url, str(tmp))
         tmp.replace(path)
-    model = torch.package.PackageImporter(str(path)).load_pickle("tts_models", "model")
-    model.to(torch.device("cpu"))
+    # открываем файл сами: torch в Windows не находит путь с кириллицей (C:\Users\Иван\…)
+    with path.open("rb") as f:
+        model = torch.package.PackageImporter(f).load_pickle("tts_models", "model")
+        model.to(torch.device("cpu"))
     return model
 
 

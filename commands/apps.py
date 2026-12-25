@@ -23,6 +23,7 @@ import subprocess
 from pathlib import Path
 
 from commands.phrases import say
+from core import paths
 
 DEFAULT_APPS: dict[str, dict] = {
     "telegram": {
@@ -149,7 +150,7 @@ COMMAND_WORDS = {"открой", "открыть", "запусти", "запус
                  "программу", "программа", "приложение", "мне",
                  "open", "launch", "start", "run", "close", "quit", "exit", "kill",
                  "the", "app", "application", "program", "please", "me"}
-_CONFIG = Path(__file__).resolve().parent.parent / "config.json"
+_CONFIG = paths.user_dir() / "config.json"
 
 
 def load_apps(config_path: Path = _CONFIG) -> dict[str, dict]:

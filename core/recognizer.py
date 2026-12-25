@@ -16,6 +16,8 @@ import wave
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Protocol
 
+from core import paths
+
 log = logging.getLogger(__name__)
 
 MODELS_URL = "https://alphacephei.com/vosk/models"
@@ -54,7 +56,7 @@ def load_model(path: str | Path):
 
         vosk.SetLogLevel(-1)  # без служебного вывода Kaldi в консоль
         log.info("загружаю модель Vosk: %s", path)
-        model = vosk.Model(str(path))
+        model = vosk.Model(paths.native_path(path))
         _models[path] = model
         return model
 

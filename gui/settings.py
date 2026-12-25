@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+from importlib.util import find_spec
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox,
@@ -16,6 +17,12 @@ STT_ENGINES = [("google", "Google (бесплатно, нужен интерне
                ("groq", "Groq Whisper (ключ)")]
 TTS_ENGINES = [("silero", "Silero (нейросетевой голос)"), ("sapi", "Голоса Windows")]
 VOICE_GENDERS = [("male", "Мужской"), ("female", "Женский")]
+
+
+def stt_engines(current: str) -> list[tuple[str, str]]:
+    """Whisper показываем, только если он установлен (в AxelSetup.exe его нет)."""
+    return [(k, t) for k, t in STT_ENGINES
+            if k != "whisper" or k == current or find_spec("faster_whisper")]
 
 
 def _input_devices() -> list[tuple[int, str]]:
@@ -58,7 +65,7 @@ class SettingsDialog(QDialog):
                 self.mic.setCurrentIndex(i)
         f.addRow("Микрофон", self.mic)
         self.stt = QComboBox()
-        for key, title in STT_ENGINES:
+        for key, title in stt_engines(cfg["stt"].get("engine", "vosk")):
             self.stt.addItem(title, key)
         self.stt.setCurrentIndex(max(0, self.stt.findData(cfg["stt"].get("engine", "vosk"))))
         f.addRow("Распознавание команд", self.stt)

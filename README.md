@@ -118,6 +118,10 @@ axel/
 
 ## Установка
 
+Для обычного использования — `AxelSetup.exe`: Python не нужен. Что внутри и как собрать: [docs/installer.md](docs/installer.md).
+
+Из исходников:
+
 ```bash
 git clone https://github.com/SirMitricks/Axel.git
 cd Axel

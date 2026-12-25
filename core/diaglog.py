@@ -16,7 +16,9 @@ import platform
 import sys
 from pathlib import Path
 
-LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+from core import paths
+
+LOG_DIR = paths.user_dir() / "logs"
 FILE_NAME = "axel-diagnostics.log"
 MAX_BYTES = 1_000_000
 BACKUPS = 2

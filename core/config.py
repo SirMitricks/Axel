@@ -11,8 +11,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.json"
+from core import paths
+
+PROJECT_ROOT = paths.app_dir()          # программа и модели
+DEFAULT_CONFIG_PATH = paths.user_dir() / "config.json"
 
 DEFAULTS: dict[str, Any] = {
     "audio": {

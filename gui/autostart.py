@@ -4,13 +4,17 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from core import paths
+
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 NAME = "Axel"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def launch_command() -> str:
-    """pythonw.exe (без консоли) + Axel.pyw из папки проекта."""
+    """Установленный Axel.exe или pythonw.exe (без консоли) + Axel.pyw из папки проекта."""
+    if paths.is_installed():
+        return f'"{sys.executable}" --minimized'
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")
     runner = pyw if pyw.exists() else exe
